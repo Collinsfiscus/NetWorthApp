@@ -20,9 +20,9 @@
 // Keeps money readable where it is written out: D(1000) -> 100000
 const D = (dollars) => Math.round(dollars * 100);
 
-// Bumped to 2 when CONTRIBUTION records were added to the CSV format.
-// Version 1 files still import cleanly; they simply have no contributions.
-const SCHEMA_VERSION = 2;
+// 2 added CONTRIBUTION records; 3 added the `archived` column on accounts.
+// Older files still import cleanly -- they simply lack those fields.
+const SCHEMA_VERSION = 3;
 
 const SEED = {
   schemaVersion: SCHEMA_VERSION,
@@ -49,13 +49,13 @@ const SEED = {
    * 401(k), no.
    */
   accounts: [
-    { id: 'checking',  name: 'Checking',          category: 'cash',         isLiquid: true  },
-    { id: 'savings',   name: 'Savings',           category: 'cash',         isLiquid: true  },
-    { id: 'k401',      name: '401(k)',            category: 'retirement',   isLiquid: false },
-    { id: 'roth',      name: 'Roth IRA',          category: 'retirement',   isLiquid: false },
-    { id: 'brokerage', name: 'Brokerage',         category: 'investments',  isLiquid: true  },
-    { id: 'vehicle',   name: 'Vehicle',           category: 'other_assets', isLiquid: false },
-    { id: 'auto_loan', name: 'Auto loan',         category: 'debt',         isLiquid: false },
+    { id: 'checking',  name: 'Checking',          category: 'cash',         isLiquid: true,  archived: false },
+    { id: 'savings',   name: 'Savings',           category: 'cash',         isLiquid: true,  archived: false },
+    { id: 'k401',      name: '401(k)',            category: 'retirement',   isLiquid: false, archived: false },
+    { id: 'roth',      name: 'Roth IRA',          category: 'retirement',   isLiquid: false, archived: false },
+    { id: 'brokerage', name: 'Brokerage',         category: 'investments',  isLiquid: true,  archived: false },
+    { id: 'vehicle',   name: 'Vehicle',           category: 'other_assets', isLiquid: false, archived: false },
+    { id: 'auto_loan', name: 'Auto loan',         category: 'debt',         isLiquid: false, archived: false },
   ],
 
   /*

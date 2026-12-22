@@ -78,7 +78,10 @@ const Store = (() => {
     s.periodNotes   = s.periodNotes   ?? {};
     s.contributions = s.contributions ?? {};   // added in schema 2
     s.meta          = s.meta          ?? { lastExport: null };
-    s.accounts.forEach((a) => { a.isLiquid = a.isLiquid ?? false; });
+    s.accounts.forEach((a) => {
+      a.isLiquid = a.isLiquid ?? false;
+      a.archived = a.archived ?? false;   // added in schema 3
+    });
     return s;
   }
 
@@ -157,10 +160,28 @@ const Store = (() => {
   }
 
   function addAccount({ name, category, isLiquid }) {
-    const account = { id: makeId(name, state.accounts), name, category, isLiquid: !!isLiquid };
+    const account = {
+      id: makeId(name, state.accounts), name, category,
+      isLiquid: !!isLiquid, archived: false,
+    };
     state.accounts.push(account);
     save();
     return account;
+  }
+
+  /*
+   * Archiving, for an account you no longer hold -- a car you sold, a loan you
+   * paid off, a bank you left.
+   *
+   * It is deliberately NOT a delete. The history stays: the account keeps
+   * every balance it ever had, so past periods still add up and the chart
+   * doesn't change shape. It simply stops appearing in the entry form, so
+   * recording a new period isn't cluttered with accounts that no longer exist.
+   */
+  function setAccountArchived(id, archived) {
+    const a = state.accounts.find((x) => x.id === id);
+    if (a) a.archived = !!archived;
+    save();
   }
 
   function updateAccount(id, patch) {
@@ -180,12 +201,52 @@ const Store = (() => {
     save();
   }
 
+  /*
+   * Granularity is INFERRED, never asked for.
+   *
+   * The form already collects a name and a date, and between them they say
+   * everything: a label containing "Q3" is quarterly, and otherwise the gap to
+   * the previous period settles it. Asking as well was redundant — a third
+   * field on every entry for something already stated twice.
+   *
+   * It is still stored, because the CSV format carries it and older backups
+   * have it.
+   */
+  function inferGranularity(label, date) {
+    if (/\bQ[1-4]\b/i.test(label)) return 'quarterly';
+
+    const target = Calc.parseDate(date);
+    const prior = [...state.periods]
+      .filter((p) => Calc.parseDate(p.date) < target)
+      .sort((a, b) => Calc.parseDate(a.date) - Calc.parseDate(b.date))
+      .pop();
+    if (!prior) return 'annual';
+
+    const days = (target - Calc.parseDate(prior.date)) / 86400000;
+    return days < 200 ? 'quarterly' : 'annual';
+  }
+
   function addPeriod({ label, date, granularity }) {
-    const period = { id: makeId(label, state.periods), label, date, granularity };
+    const period = {
+      id: makeId(label, state.periods),
+      label,
+      date,
+      granularity: granularity || inferGranularity(label, date),
+    };
     state.periods.push(period);
     state.balances[period.id] = state.balances[period.id] ?? {};
     save();
     return period;
+  }
+
+  // Renaming or re-dating a period re-derives its granularity.
+  function updatePeriod(id, patch) {
+    const p = state.periods.find((x) => x.id === id);
+    if (p) {
+      Object.assign(p, patch);
+      p.granularity = inferGranularity(p.label, p.date);
+    }
+    save();
   }
 
   function deletePeriod(id) {
@@ -233,6 +294,12 @@ const Store = (() => {
     return record;
   }
 
+  function updateCompensation(id, patch) {
+    const c = state.compensation.find((x) => x.id === id);
+    if (c) Object.assign(c, patch);
+    save();
+  }
+
   function deleteCompensation(id) {
     state.compensation = state.compensation.filter((c) => c.id !== id);
     save();
@@ -273,9 +340,10 @@ const Store = (() => {
   return {
     get state() { return state; },
     load, loadSeed, save, replaceAll, reset, makeId, setPersistence,
-    addAccount, updateAccount, deleteAccount,
-    addPeriod, deletePeriod, setBalances, setPeriodNote, setContribution,
-    addCompensation, deleteCompensation,
+    addAccount, updateAccount, deleteAccount, setAccountArchived,
+    addPeriod, updatePeriod, deletePeriod, inferGranularity,
+    setBalances, setPeriodNote, setContribution,
+    addCompensation, updateCompensation, deleteCompensation,
     addIncomeEvent, updateIncomeEvent, deleteIncomeEvent,
     markExported, daysSinceExport,
   };

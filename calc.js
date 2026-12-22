@@ -33,8 +33,28 @@ const Calc = (() => {
   const categoryKind = (categoryId) =>
     CATEGORIES.find((c) => c.id === categoryId)?.kind;
 
+  /*
+   * Every account in a category, archived ones included.
+   *
+   * Archived accounts must still count here: a car you sold was genuinely part
+   * of your net worth in 2024, and leaving it out would silently rewrite
+   * history and bend the chart. Archiving only affects what you are ASKED to
+   * fill in — see activeAccountsIn.
+   */
   const accountsIn = (categoryId) =>
     ACCOUNTS.filter((a) => a.category === categoryId);
+
+  // Accounts you still hold: what the entry form offers.
+  const activeAccountsIn = (categoryId) =>
+    ACCOUNTS.filter((a) => a.category === categoryId && !a.archived);
+
+  const isArchived = (accountId) =>
+    !!ACCOUNTS.find((a) => a.id === accountId)?.archived;
+
+  // An archived account is only worth showing in the ledger if it ever held
+  // anything. One archived before a single balance was recorded is just noise.
+  const everRecorded = (accountId) =>
+    PERIODS.some((p) => BALANCES[p.id]?.[accountId] !== undefined);
 
   // Balance for one account in one period. Absent means 0.
   const balanceOf = (periodId, accountId) =>
@@ -285,7 +305,8 @@ const Calc = (() => {
 
   return {
     parseDate,
-    categoryKind, accountsIn, balanceOf, hasBalance,
+    categoryKind, accountsIn, activeAccountsIn, isArchived, everRecorded,
+    balanceOf, hasBalance,
     previousPeriod, latestPeriod,
     categoryTotal, totalAssets, totalLiabilities, netWorth, liquidAssets,
     periodChange, periodChangePct, debtToAssetRatio, categoryBreakdown,

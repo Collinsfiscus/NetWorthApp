@@ -20,7 +20,7 @@ const CSV = (() => {
   // Column order of the exported file. Adding a column is safe; the importer
   // reads by header name, not by position.
   const COLUMNS = [
-    'record_type', 'id', 'name', 'category', 'is_liquid',
+    'record_type', 'id', 'name', 'category', 'is_liquid', 'archived',
     'period_id', 'label', 'date', 'granularity',
     'account_id', 'amount',
     'type', 'notes',
@@ -58,6 +58,7 @@ const CSV = (() => {
       lines.push(row({
         record_type: 'ACCOUNT', id: a.id, name: a.name,
         category: a.category, is_liquid: a.isLiquid ? 'true' : 'false',
+        archived: a.archived ? 'true' : 'false',
       })));
 
     PERIODS.forEach((p) =>
@@ -212,6 +213,8 @@ const CSV = (() => {
             name: get(r, 'name'),
             category: get(r, 'category'),
             isLiquid: get(r, 'is_liquid').toLowerCase() === 'true',
+            // Absent in schema 1 and 2 files, which is correctly read as false
+            archived: get(r, 'archived').toLowerCase() === 'true',
           });
           break;
 

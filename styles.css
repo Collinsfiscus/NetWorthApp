@@ -496,6 +496,7 @@ body.sheet-open { overflow: hidden; }
 
 .sheet-panel {
   background: var(--bg);
+  transition: transform 0.22s ease;
   width: 100%;
   max-width: 560px;
   max-height: 92vh;
@@ -508,6 +509,7 @@ body.sheet-open { overflow: hidden; }
 
 .sheet-head {
   display: flex;
+  flex: none;
   align-items: center;
   justify-content: space-between;
   padding: 16px var(--gutter) 12px;
@@ -518,8 +520,52 @@ body.sheet-open { overflow: hidden; }
 
 .sheet-body {
   overflow-y: auto;
-  padding: 16px var(--gutter) 24px;
+  padding: 16px var(--gutter) 20px;
   -webkit-overflow-scrolling: touch;
+  /* Takes the leftover height between the fixed head and foot */
+  flex: 1 1 auto;
+  min-height: 0;
+}
+
+/*
+ * Pinned to the bottom of the sheet, never scrolls.
+ *
+ * On a tall phone the top of the screen needs a second hand, so the button
+ * that finishes a task must never live up there. This bar is why the forms
+ * below no longer put their save buttons inline.
+ */
+.sheet-foot {
+  flex: none;
+  display: flex;
+  gap: 8px;
+  padding: 12px var(--gutter);
+  padding-bottom: calc(12px + env(safe-area-inset-bottom));
+  border-top: 1px solid var(--border);
+  background: var(--surface);
+}
+.sheet-foot .btn { padding: 12px 16px; font-size: 15px; }
+.btn.grow { flex: 1; }
+.btn.wide { width: 100%; }
+
+/* Drag down to dismiss, or just tap it */
+.sheet-grab {
+  flex: none;
+  display: block;
+  width: 100%;
+  padding: 10px 0 4px;
+  background: none;
+  border: none;
+  cursor: grab;
+  touch-action: none;
+  -webkit-tap-highlight-color: transparent;
+}
+.sheet-grab span {
+  display: block;
+  width: 38px;
+  height: 4px;
+  margin: 0 auto;
+  border-radius: 2px;
+  background: var(--border);
 }
 
 .sheet-actions { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 14px; }
@@ -661,4 +707,110 @@ select.input {
 @media (min-width: 620px) {
   .tiles { grid-template-columns: repeat(4, 1fr); }
   .page-head h1 { font-size: 54px; }
+}
+
+
+/* ---------- floating action button ---------- */
+
+/*
+ * The primary action, parked within thumb reach above the tab bar. The
+ * equivalent button at the top of the page is still there for anyone who
+ * scrolls up, but nobody should have to.
+ */
+.fab {
+  position: fixed;
+  right: 16px;
+  bottom: calc(74px + env(safe-area-inset-bottom));
+  z-index: 45;
+  width: 54px;
+  height: 54px;
+  border-radius: 50%;
+  border: none;
+  background: var(--accent);
+  color: #fff;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  box-shadow: 0 6px 18px rgba(0, 0, 0, 0.28);
+  cursor: pointer;
+  -webkit-tap-highlight-color: transparent;
+}
+.fab[hidden] { display: none; }
+.fab:active { transform: scale(0.94); }
+.fab svg {
+  width: 25px;
+  height: 25px;
+  fill: none;
+  stroke: currentColor;
+  stroke-width: 2.4;
+  stroke-linecap: round;
+}
+
+/* Hidden while a sheet is open, so it can't sit over the form */
+body.sheet-open .fab { display: none; }
+
+/* ---------- archived marker ---------- */
+
+.pill {
+  display: inline-block;
+  margin-left: 6px;
+  padding: 1px 6px;
+  border-radius: 999px;
+  border: 1px solid var(--border);
+  font-size: 10px;
+  font-weight: 600;
+  letter-spacing: 0.03em;
+  text-transform: uppercase;
+  color: var(--text-faint);
+  vertical-align: middle;
+}
+
+/* ---------- tappable rows ---------- */
+
+/*
+ * A whole row that opens its own editor. Rendered as a <button> so it is
+ * keyboard reachable and announced as an action, not as text.
+ */
+.list-row.tappable {
+  display: flex;
+  width: 100%;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  font: inherit;
+  font-size: 14px;
+  text-align: left;
+  color: var(--text);
+  background: none;
+  border: none;
+  border-bottom: 1px solid var(--border);
+  padding: 11px 0;
+  cursor: pointer;
+  -webkit-tap-highlight-color: transparent;
+}
+.list-row.tappable:last-of-type { border-bottom: none; }
+.list-row.tappable:active { opacity: 0.6; }
+
+.chevron {
+  flex: none;
+  color: var(--text-faint);
+  font-size: 20px;
+  line-height: 1;
+}
+
+.list-row.total-row {
+  display: flex;
+  justify-content: space-between;
+  padding: 11px 0 2px;
+  border-top: 1px solid var(--border);
+  font-size: 14px;
+}
+
+/* ---------- compensation header ---------- */
+
+.comp-head {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 12px;
 }

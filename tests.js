@@ -80,6 +80,68 @@ check('401k is not liquid',
 check('liquid excludes liabilities entirely',
   Calc.liquidAssets('2023'), $(8000));   // 5,000 checking + 0 savings + 3,000 brokerage
 
+/* ---------- archiving ---------- */
+
+/*
+ * Archiving must never rewrite history. A car sold in 2025 was genuinely part
+ * of net worth in 2024, so the totals for every past period have to be
+ * identical before and after archiving it.
+ */
+const assetsBefore = Calc.totalAssets('2024');
+const worthBefore  = Calc.netWorth('2025Q1');
+
+Store.setAccountArchived('vehicle', true);
+
+check('archiving leaves past assets untouched',  Calc.totalAssets('2024'), assetsBefore);
+check('archiving leaves net worth untouched',    Calc.netWorth('2025Q1'), worthBefore);
+check('archived account still counts in totals',
+  Calc.categoryTotal('2025Q1', 'other_assets'), $(20000));
+
+check('archived flag is readable',   Calc.isArchived('vehicle'), true);
+check('archived is out of the entry form',
+  Calc.activeAccountsIn('other_assets').length, 0);
+check('archived is still in the ledger',
+  Calc.accountsIn('other_assets').length, 1);
+check('archived account has history worth showing',
+  Calc.everRecorded('vehicle'), true);
+
+Store.setAccountArchived('vehicle', false);
+check('restoring brings it back to the form',
+  Calc.activeAccountsIn('other_assets').length, 1);
+
+// An account archived before it ever held anything is just clutter
+Store.addAccount({ name: 'Never used', category: 'cash', isLiquid: true });
+const unused = ACCOUNTS[ACCOUNTS.length - 1];
+check('a brand-new account has no history', Calc.everRecorded(unused.id), false);
+check('new accounts start unarchived', unused.archived, false);
+reload();
+
+/* ---------- granularity is inferred, not asked for ---------- */
+
+// A label naming a quarter settles it on its own
+check('quarter in the label',  Store.inferGranularity('Apr 2027 (Q2)', '2027-04-01'), 'quarterly');
+check('bare quarter label',    Store.inferGranularity('Q3 2027', '2027-07-01'), 'quarterly');
+
+// Otherwise the gap to the previous period decides
+check('a year after the last period is annual',
+  Store.inferGranularity('2026', '2026-12-31'), 'annual');
+check('three months after is quarterly',
+  Store.inferGranularity('Spring', '2025-04-01'), 'quarterly');
+check('the very first period defaults to annual',
+  Store.inferGranularity('2015', '2015-12-31'), 'annual');
+
+// Adding a period without stating granularity still records one
+const inferred = Store.addPeriod({ label: 'Apr 2025 (Q2)', date: '2025-04-01' });
+check('addPeriod fills granularity in', inferred.granularity, 'quarterly');
+check('the new period lands in date order',
+  PERIODS[PERIODS.length - 1].id, inferred.id);
+
+// Re-dating a period re-derives it
+Store.updatePeriod(inferred.id, { label: '2025', date: '2025-12-31' });
+check('re-dating re-derives granularity',
+  PERIODS.find((p) => p.id === inferred.id).granularity, 'annual');
+reload();
+
 /* ---------- growth breakdown ---------- */
 
 check('no contribution recorded',        Calc.contributionFor('2024'), null);
@@ -180,6 +242,7 @@ check('date renders as entered',
 reload();
 Store.setContribution('2024', $(4000));
 Store.setContribution('2025Q1', 0);
+Store.setAccountArchived('checking', true);
 
 const exported = CSV.build();
 const restored = CSV.toState(exported);
@@ -194,6 +257,10 @@ check('round trip keeps a percentage',      restored.compensation[0].employerMat
 check('round trip keeps the match rate',    restored.compensation[0].employerMatchRate, 1);
 check('round trip keeps the liquid flag',
   restored.accounts.find((a) => a.id === 'vehicle').isLiquid, false);
+check('round trip keeps the archived flag',
+  restored.accounts.find((a) => a.id === 'checking').archived, true);
+check('round trip keeps unarchived accounts unarchived',
+  restored.accounts.find((a) => a.id === 'savings').archived, false);
 check('round trip keeps period notes', restored.periodNotes['2025Q1'], 'Bought a car');
 
 // A recorded zero must stay recorded, not vanish into "never entered"
@@ -216,7 +283,10 @@ reload();
 
 /* ---------- backward compatibility ---------- */
 
-// A version 1 file has no CONTRIBUTION rows at all. It must still import.
+/*
+ * Older backups must keep working. A version 1 file has no CONTRIBUTION rows
+ * and no `archived` column; both must read as absent rather than failing.
+ */
 const v1 = exported
   .split('\r\n')
   .filter((line) => !line.startsWith('CONTRIBUTION,'))
@@ -225,10 +295,30 @@ const fromV1 = CSV.toState(v1);
 check('an older file still imports', fromV1.accounts.length, FIXTURE.accounts.length);
 check('an older file has no contributions', Object.keys(fromV1.contributions).length, 0);
 
-// A file from a FUTURE version must be refused, not misread
+// Strip the archived column entirely, as a schema-1 export would have
+const headerCells = exported.split('\r\n')[0].split(',');
+const archIdx = headerCells.indexOf('archived');
+const noArchived = exported.split('\r\n')
+  .map((line) => CSV.parse(line)[0])
+  .filter(Boolean)
+  .map((cells) => cells.filter((_, i) => i !== archIdx).map(CSV.escapeField).join(','))
+  .join('\r\n');
+const fromNoArch = CSV.toState(noArchived);
+check('a file without the archived column imports',
+  fromNoArch.accounts.length, FIXTURE.accounts.length);
+check('missing archived column reads as not archived',
+  fromNoArch.accounts.every((a) => a.archived === false), true);
+
+// A file from a FUTURE version must be refused, not misread.
+// Derived from whatever the current version is, so bumping the schema does
+// not quietly turn this test into a no-op.
+const metaLine = exported.split('\r\n').find((l) => l.startsWith('META,'));
+const newerFile = exported.replace(metaLine, metaLine.replace(`,${SCHEMA_VERSION},`, ',99,'));
+check('the test actually changed the version', newerFile === exported, false);
+
 let refusedNewer = false;
 try {
-  CSV.toState(exported.replace(/^META,.*$/m, (m) => m.replace(/,2,$/, ',99,')));
+  CSV.toState(newerFile);
 } catch (e) {
   refusedNewer = /newer version/.test(e.message);
 }

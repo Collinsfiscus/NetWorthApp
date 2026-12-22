@@ -26,6 +26,15 @@ features that demand new recurring input.
       cumulative split
 - [x] Editable income events, so a wrong date can be corrected in the app
 
+## v3 — done
+
+- [x] Archive accounts you no longer hold, keeping their history
+- [x] Granularity inferred from the label and date instead of asked for
+- [x] Bottom-pinned sheet actions, grab handle, drag-to-dismiss, floating
+      entry button — everything reachable one-handed on a large phone
+- [x] Pay records and bonuses editable and deletable from the Career tab
+- [x] Clearer wording for contributions and the Growth tab's empty state
+
 ## Free — derive entirely from data already entered
 
 **Liquid vs. illiquid net worth.** A vehicle can easily be 40%+ of total

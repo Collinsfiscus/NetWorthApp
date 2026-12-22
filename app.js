@@ -40,6 +40,14 @@ const App = (() => {
       else t.removeAttribute('aria-current');
     });
 
+    /*
+     * The floating entry button only belongs where recording a period is the
+     * obvious next thing. On Career or Settings it would just sit on top of
+     * the content offering something unrelated.
+     */
+    const fab = document.getElementById('fab-entry');
+    if (fab) fab.hidden = !['overview', 'balances', 'growth'].includes(name);
+
     // Each tab starts at its own top, the way a native app behaves
     window.scrollTo(0, 0);
   }
@@ -55,6 +63,7 @@ const App = (() => {
 
     on('btn-entry',    () => UI.openBalanceEntry());
     on('btn-entry-2',  () => UI.openBalanceEntry());
+    on('fab-entry',    () => UI.openBalanceEntry());
     on('btn-bonus',    () => UI.openIncomeEvent());
     on('btn-accounts', () => UI.openAccounts());
     on('btn-comp',     () => UI.openCompensation());

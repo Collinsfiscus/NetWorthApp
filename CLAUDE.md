@@ -54,6 +54,18 @@ this, even if asked casually — raise the tradeoff first.
 If a hosted/sync version is built later: use a managed auth provider (Google
 sign-in). Never hand-roll password authentication.
 
+## iPhone reachability
+
+The target is a large phone held one-handed. The top of the screen needs a
+second hand, so:
+
+- Every sheet puts its confirm/cancel bar **pinned at the bottom**, never
+  inline in a scrolling form.
+- Every sheet has three ways out: the bottom bar, the X, and dragging the grab
+  handle down. Never ship a screen with no visible way to back out.
+- The primary action is also a floating button above the tab bar, so it is
+  reachable without scrolling to the top.
+
 ## The "not needy" principle
 
 The owner enjoys tracking data but will abandon the app if it demands attention.
@@ -81,10 +93,21 @@ Quarterly entry should take under 5 minutes. Measure new features against that.
   - Liability category: `debt`
   - `isLiquid` is false for vehicles, property, and anything not spendable
     without selling it. Retirement accounts are **not** liquid.
+  - `archived` marks something no longer held (a car sold, a loan paid off).
+    Archiving is **not** deleting: archived accounts keep every balance they
+    ever had and still count in every past total, so history and the chart are
+    unchanged. They are only dropped from the entry form. Deleting, which does
+    destroy history, stays available but warns.
 - **Period** — a point in the history, with a `label` and a sort date.
   Granularity is **mixed by design**: early periods are annual (`2024`, `2025`,
   `2026`), later ones quarterly (`Jan 2027 (Q1)`, `Apr 2027 (Q2)`, ...). Never
   assume uniform spacing or a fixed cadence.
+  - `granularity` is **inferred, never asked for** (`Store.inferGranularity`):
+    a label naming a quarter settles it, otherwise the gap to the previous
+    period does. The label and date already say it; a third field was
+    redundant. It is still stored because the CSV carries it.
+  - Chart axis labels come from the label text (`render.js: shortLabel`), not
+    from `granularity`, so nothing has to be kept in sync.
 - **Contribution** — optional, one per Period: new money added from income
   during that period (401(k) including employer, savings, brokerage deposits,
   loan principal paid down). Excludes investment gains. Lets the app split a

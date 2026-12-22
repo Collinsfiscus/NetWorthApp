@@ -52,12 +52,20 @@ function toneOf(n) {
   return n > 0 ? 'pos' : 'neg';
 }
 
-// "Jan 2027 (Q1)" is too wide for a chart axis; "Q1 '27" is not
+/*
+ * "Jan 2027 (Q1)" is too wide for a chart axis; "Q1 '27" is not.
+ *
+ * Read straight from the label the user typed, rather than from the stored
+ * granularity. Whatever they called the period is the most reliable statement
+ * of what it is, and it means nothing has to be kept in sync.
+ */
 function shortLabel(period) {
-  if (period.granularity === 'annual') return period.label;
-  const m = period.label.match(/\((Q\d)\)/);
-  const year = period.date.slice(2, 4);
-  return m ? `${m[1]} '${year}` : period.label;
+  const quarter = period.label.match(/\bQ([1-4])\b/i);
+  if (quarter) return `Q${quarter[1]} '${period.date.slice(2, 4)}`;
+
+  const trimmed = period.label.trim();
+  if (/^\d{4}$/.test(trimmed)) return trimmed;
+  return trimmed.length > 9 ? trimmed.slice(0, 8) + '\u2026' : trimmed;
 }
 
 function escapeHtml(s) {
@@ -396,11 +404,12 @@ function renderGrowth() {
   if (!periods.length) {
     tiles.innerHTML = '';
     el.innerHTML = `<div class="empty">
-      <p><strong>Nothing to split yet.</strong></p>
-      <p>Your net worth chart shows that it went up. It can't show <em>why</em> —
-      whether you saved well or the market was kind.</p>
-      <p>Add one number when you record a period: what you put in from income that
-      quarter. Everything here unlocks from that.</p>
+      <p><strong>This page is empty because one number is missing.</strong></p>
+      <p>Say your net worth rose $6,000 last quarter. Did you save $6,000, or did you
+      save $1,000 and investments earned the other $5,000? Those are very different
+      quarters, and balances alone can't tell them apart.</p>
+      <p>So when you record a period there's an optional box: roughly how much money
+      you paid in. Fill it and this page fills in. Leave it and nothing else is affected.</p>
       <button class="btn primary" id="growth-cta">Record a period</button>
     </div>`;
     note.textContent = '';
@@ -498,7 +507,14 @@ function renderLedger() {
   let body = '';
 
   CATEGORIES.forEach((cat) => {
-    const accounts = Calc.accountsIn(cat.id);
+    /*
+     * Archived accounts stay in the ledger when they hold history -- a car you
+     * sold was really part of your net worth back then, and hiding it would
+     * make past columns stop adding up. One archived before any balance was
+     * recorded is just clutter, so it goes.
+     */
+    const accounts = Calc.accountsIn(cat.id)
+      .filter((a) => !a.archived || Calc.everRecorded(a.id));
     if (!accounts.length) return;
 
     body += `<tr class="cat-head"><td class="sticky">${escapeHtml(cat.label)}</td>
@@ -510,7 +526,8 @@ function renderLedger() {
         if (!Calc.hasBalance(p.id, a.id)) return `<td class="num blank">${DASH}</td>`;
         return `<td class="num">${money(Calc.balanceOf(p.id, a.id))}</td>`;
       }).join('');
-      body += `<tr><td class="sticky">${escapeHtml(a.name)}</td>${cells}</tr>`;
+      const mark = a.archived ? ' <span class="pill">archived</span>' : '';
+      body += `<tr><td class="sticky">${escapeHtml(a.name)}${mark}</td>${cells}</tr>`;
     });
 
     body += `<tr class="subtotal"><td class="sticky">${escapeHtml(cat.label)} total</td>
@@ -538,7 +555,13 @@ function renderComp() {
   const el = document.getElementById('comp');
 
   if (!comp) {
-    el.innerHTML = '<div class="comp-row"><span class="k">No compensation recorded</span></div>';
+    el.innerHTML = `<div class="empty">
+      <p><strong>No pay recorded yet.</strong></p>
+      <p>Adding your salary and 401(k) terms unlocks the income ratio and the
+      unclaimed-match check.</p>
+      <button class="btn primary" id="comp-cta">Add a pay record</button>
+    </div>`;
+    document.getElementById('comp-cta').onclick = () => UI.openCompensation();
     return;
   }
 
@@ -550,8 +573,11 @@ function renderComp() {
 
   el.innerHTML = `
     <div class="comp-head">
-      <div class="title">${escapeHtml(comp.jobTitle)}</div>
-      <div class="meta">${escapeHtml(comp.company)} · ${escapeHtml(comp.employmentType)} · since ${effective}</div>
+      <div>
+        <div class="title">${escapeHtml(comp.jobTitle)}</div>
+        <div class="meta">${escapeHtml(comp.company)} \u00b7 ${escapeHtml(comp.employmentType)} \u00b7 since ${effective}</div>
+      </div>
+      <button class="btn tiny" data-editcomp="${comp.id}">Edit</button>
     </div>
     ${row('Base salary', money(comp.baseSalary))}
     ${row('Your 401(k) contribution', `${money(Calc.employeeContribution(comp))} (${pct(comp.employeeContribPct, 0)})`)}
@@ -562,6 +588,44 @@ function renderComp() {
     ${row('Bonuses, trailing 12 months', money(Calc.bonusesInLast12Months()))}
     ${row('Trailing 12-month income', money(Calc.trailing12MonthIncome()), 'sum')}
   `;
+
+  el.querySelector('[data-editcomp]').onclick = (e) =>
+    UI.openCompensation(e.currentTarget.dataset.editcomp);
+
+  renderCompHistory();
+}
+
+/*
+ * Every pay record, newest first, each one tappable.
+ *
+ * This list exists because the summary above only ever shows the CURRENT
+ * record -- without it there was no way to reach an old one to correct it.
+ */
+function renderCompHistory() {
+  const el = document.getElementById('comp-history');
+  if (!el) return;
+
+  const records = [...COMPENSATION]
+    .sort((a, b) => Calc.parseDate(b.effectiveDate) - Calc.parseDate(a.effectiveDate));
+
+  if (records.length < 2) { el.innerHTML = ''; return; }
+
+  el.innerHTML = `
+    <h2 style="margin-top:22px">Pay history</h2>
+    <div class="form-group" style="margin-top:12px">
+      ${records.map((c) => `
+        <button class="list-row tappable" data-editcomp="${c.id}">
+          <div>
+            <div>${escapeHtml(c.jobTitle)} <span class="muted">\u00b7 ${escapeHtml(c.company)}</span></div>
+            <div class="muted small">${money(c.baseSalary)} from ${escapeHtml(c.effectiveDate)}</div>
+          </div>
+          <span class="chevron">\u203a</span>
+        </button>`).join('')}
+    </div>`;
+
+  el.querySelectorAll('[data-editcomp]').forEach((b) => {
+    b.onclick = () => UI.openCompensation(b.dataset.editcomp);
+  });
 }
 
 /* ===================== bonuses ===================== */
@@ -571,31 +635,36 @@ function renderBonuses() {
   const el = document.getElementById('bonuses');
 
   if (!events.length) {
-    el.innerHTML = '<tbody><tr><td>No variable pay recorded yet.</td></tr></tbody>';
+    el.innerHTML = `<div class="empty"><p>No bonuses or variable pay recorded yet.</p></div>`;
     return;
   }
 
   const now = new Date();
-  const rows = events.map((e) => {
+
+  // Each row is a button, so correcting a wrong date or amount is one tap.
+  el.innerHTML = `<div class="form-group">${events.map((e) => {
     const d = Calc.parseDate(e.date);
     const future = d > now;
     const when = d.toLocaleDateString('en-US', { month: 'short', day: 'numeric', year: 'numeric' });
     const type = e.type.replace(/_/g, ' ');
-    return `<tr>
-      <td>${escapeHtml(when)}${future ? ' <span class="muted">(future-dated)</span>' : ''}<br>
-          <span class="muted">${escapeHtml(type)}${e.notes ? ' · ' + escapeHtml(e.notes) : ''}</span></td>
-      <td class="num">${money(e.amount)}</td>
-    </tr>`;
-  }).join('');
+    return `
+      <button class="list-row tappable" data-editinc="${e.id}">
+        <div>
+          <div>${money(e.amount)} <span class="muted">\u00b7 ${escapeHtml(type)}</span></div>
+          <div class="muted small">${escapeHtml(when)}${future ? ' \u00b7 future-dated, not counted yet' : ''}${e.notes ? ' \u00b7 ' + escapeHtml(e.notes) : ''}</div>
+        </div>
+        <span class="chevron">\u203a</span>
+      </button>`;
+  }).join('')}
+    <div class="list-row total-row">
+      <span>Total recorded</span>
+      <strong>${money(events.reduce((s2, e) => s2 + e.amount, 0))}</strong>
+    </div>
+  </div>`;
 
-  const total = events.reduce((s, e) => s + e.amount, 0);
-
-  el.innerHTML = `
-    <thead><tr><th>Payment</th><th class="num">Amount</th></tr></thead>
-    <tbody>
-      ${rows}
-      <tr class="total"><td>Total recorded</td><td class="num">${money(total)}</td></tr>
-    </tbody>`;
+  el.querySelectorAll('[data-editinc]').forEach((b) => {
+    b.onclick = () => UI.openIncomeEvent(b.dataset.editinc);
+  });
 }
 
 /* ===================== backup nudge ===================== */
