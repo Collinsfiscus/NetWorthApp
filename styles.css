@@ -67,13 +67,45 @@ body {
 #app {
   max-width: 720px;
   margin: 0 auto;
+
+  /*
+   * The top padding is the status bar.
+   *
+   * The page declares viewport-fit=cover and a black-translucent status bar,
+   * which together mean the web app draws UNDER the clock and Dynamic
+   * Island rather than below them. Without this inset the first heading sits
+   * behind the status bar -- which is why every tab looked jammed against
+   * the top of the screen.
+   *
+   * The floor keeps the spacing sensible in a desktop browser and in Safari
+   * before the app is installed, where the inset is zero.
+   */
+  padding-top: max(20px, env(safe-area-inset-top));
+
   /* Bottom padding clears the fixed tab bar, plus the home indicator */
-  padding: 0 var(--gutter) calc(96px + env(safe-area-inset-bottom));
+  padding-bottom: calc(96px + env(safe-area-inset-bottom));
+  padding-left: var(--gutter);
+  padding-right: var(--gutter);
 }
 
 /* ---------- views ---------- */
 
 .view[hidden] { display: none; }
+
+/*
+ * Every tab is at least a screenful tall, so the page can always be
+ * scrolled, even when its content is short.
+ *
+ * This is not about looks. In Safari the bottom toolbar collapses on a
+ * scrollable page and stays expanded on one that fits -- and an expanded
+ * toolbar pushes the fixed tab bar upwards. Settings is the one short tab,
+ * so switching to it made the tabs jump up while every other tab left them
+ * down. Guaranteeing the page always overflows keeps the toolbar, and the
+ * tab bar, in one place.
+ */
+.view {
+  min-height: 100vh;
+}
 
 .view-head {
   display: flex;
@@ -81,7 +113,11 @@ body {
   justify-content: space-between;
   gap: 12px;
   flex-wrap: wrap;
-  padding: 28px 0 8px;
+  /*
+   * Below the status bar inset, a full button's height of breathing room,
+   * which is roughly where a native iOS large title sits.
+   */
+  padding: 44px 0 8px;
 }
 .view-head h1 {
   margin: 0;
@@ -101,7 +137,12 @@ body {
   display: flex;
   background: var(--surface);
   border-top: 1px solid var(--border);
-  padding-bottom: env(safe-area-inset-bottom);
+  /*
+   * Sits a little lower than the full home-indicator inset, which left a
+   * visible band of empty bar beneath the labels. Still clears the indicator
+   * itself; the floor covers phones that have none.
+   */
+  padding-bottom: max(6px, calc(env(safe-area-inset-bottom) - 12px));
   /* Frosted, the way a native tab bar reads over scrolling content */
   -webkit-backdrop-filter: saturate(180%) blur(18px);
   backdrop-filter: saturate(180%) blur(18px);
@@ -499,7 +540,8 @@ body.sheet-open { overflow: hidden; }
   transition: transform 0.22s ease;
   width: 100%;
   max-width: 560px;
-  max-height: 92vh;
+  /* Leaves the status bar clear when a tall sheet reaches the top */
+  max-height: calc(92vh - env(safe-area-inset-top));
   border-radius: 18px 18px 0 0;
   display: flex;
   flex-direction: column;
@@ -869,4 +911,30 @@ body.sheet-open .fab { display: none; }
 .pill.current {
   border-color: var(--accent);
   color: var(--accent);
+}
+
+
+/* ---------- income by year ---------- */
+
+.year-row {
+  padding: 10px 0;
+  border-bottom: 1px solid var(--border);
+}
+.year-row:last-child { border-bottom: none; }
+
+.year-head {
+  display: flex;
+  justify-content: space-between;
+  gap: 10px;
+  font-size: 15px;
+}
+
+/* The components, small and muted beneath the total they add up to */
+.year-parts {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px 12px;
+  margin-top: 3px;
+  font-size: 12px;
+  color: var(--text-faint);
 }

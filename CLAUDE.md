@@ -171,6 +171,22 @@ All of these must match the source spreadsheet exactly.
   Uses actual income received, not target comp.
 - Category `% of Assets` = category total ÷ Total Assets
 
+Career history (`calc.js`):
+- `Base Pay(year)` = for each record, annual pay × days in force that year ÷
+  days in year. An **estimate**: it assumes pay arrived evenly across the days
+  each record was active. It cannot know about unpaid leave, overtime, or an
+  unrecorded gap between jobs. Bonuses are exact — they are dated events.
+- Day counts are **inclusive at both ends**: 1 Jan to 31 Dec is a whole year.
+- Years with no pay and no bonuses are **skipped, not shown as $0**. A gap
+  usually means "not recorded", and a zero bar would assert something
+  stronger than the data supports.
+- The current year is flagged `inProgress` and drawn as a hollow bar. A
+  part-year total is not comparable to a finished one and would otherwise
+  read as a pay cut.
+- `payGrowth` compares the earliest record with the one in force, using
+  annualised pay so hourly and salaried sit on the same scale. The per-year
+  figure **compounds** (CAGR), it is not the total divided by the years.
+
 Edge cases:
 - An account with no balance entered for a period contributes **0**, and renders
   blank — not `$0` and never `#N/A`.
@@ -232,6 +248,18 @@ works too, minus the service worker.
 - Prefer adding to an existing file over creating a new one.
 - Explain changes in plain language — the owner is learning to code and reads
   every diff. Comment the non-obvious *why*, not the obvious *what*.
+
+## Layout — the two things that are easy to get wrong
+
+- `index.html` sets `viewport-fit=cover` and a black-translucent status bar,
+  so the app draws **under** the clock and Dynamic Island. `#app` must keep
+  `padding-top: max(20px, env(safe-area-inset-top))`, or every heading sits
+  behind the status bar.
+- `.view` carries `min-height: 100vh` so the page always overflows and can
+  always be scrolled. This is not cosmetic: Safari collapses its bottom
+  toolbar on a scrollable page and keeps it expanded on one that fits, and an
+  expanded toolbar pushes the fixed tab bar up. Without this, switching to a
+  short tab (Settings) makes the tab bar visibly jump.
 
 ## Releasing — the versioning step is not optional
 

@@ -55,6 +55,13 @@ Worth revisiting only after several years of genuinely quarterly entries.
 - [x] All positions listed on the Career tab, each one tappable
 - [x] Versioned assets, so an update can never load half-old files
 
+## v7 — done
+
+- [x] Status bar inset, so headings stop sitting under the Dynamic Island
+- [x] Tab bar lowered, and pinned consistently across every tab
+- [x] Income by calendar year, prorated across positions, with bonuses exact
+- [x] Pay growth: total and compounded per year, hourly and salaried alike
+
 ## Free — derive entirely from data already entered
 
 **Liquid vs. illiquid net worth.** A vehicle can easily be 40%+ of total

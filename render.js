@@ -572,6 +572,106 @@ function renderCompHistory() {
   });
 }
 
+
+/* ===================== income by calendar year ===================== */
+
+function renderIncomeYears() {
+  const growthEl = document.getElementById('pay-growth');
+  const chartEl = document.getElementById('chart-income');
+  const listEl = document.getElementById('income-years');
+  if (!listEl) return;
+
+  const rows = Calc.incomeByYear();
+
+  if (!rows.length) {
+    growthEl.innerHTML = '';
+    chartEl.innerHTML = '';
+    listEl.innerHTML = `<div class="empty">
+      <p>Add a pay record and this fills in, a row per year.</p>
+    </div>`;
+    return;
+  }
+
+  /* ---- what the job pays now, against what it paid at the start ---- */
+
+  const growth = Calc.payGrowth();
+  growthEl.innerHTML = growth ? `
+    <div class="tiles">
+      <div class="tile">
+        <div class="label">Pay growth</div>
+        <div class="value ${toneOf(growth.changePct)}">${signedPct(growth.changePct)}</div>
+        <div class="meta">${money(growth.from)} \u2192 ${money(growth.to)}</div>
+      </div>
+      <div class="tile">
+        <div class="label">Per year</div>
+        <div class="value">${growth.annualizedPct === null ? DASH : signedPct(growth.annualizedPct)}</div>
+        <div class="meta">${growth.annualizedPct === null
+          ? 'Needs a year between records'
+          : `compounded over ${growth.years.toFixed(1)} years`}</div>
+      </div>
+    </div>` : '';
+
+  /* ---- bars ---- */
+
+  const W = 320;
+  const H = 150;
+  const PAD_L = 6;
+  const PAD_B = 22;
+  const top = Math.max(...rows.map((r) => r.total));
+  const slot = (W - PAD_L * 2) / rows.length;
+  const barW = Math.min(34, slot * 0.6);
+
+  let bars = '';
+  rows.forEach((r, i) => {
+    const h = top ? ((H - PAD_B) * r.total) / top : 0;
+    const x = PAD_L + slot * i + (slot - barW) / 2;
+    const y = H - PAD_B - h;
+
+    /*
+     * The year in progress is drawn hollow. It is genuinely smaller than a
+     * finished year, and a solid bar would read as a pay cut.
+     */
+    const fill = r.inProgress
+      ? `fill="none" stroke="var(--accent)" stroke-width="1.5" stroke-dasharray="3 2"`
+      : `fill="var(--accent)"`;
+
+    bars += `<rect x="${x.toFixed(1)}" y="${y.toFixed(1)}" width="${barW.toFixed(1)}"
+              height="${Math.max(h, 1).toFixed(1)}" rx="3" ${fill}></rect>`;
+    bars += `<text x="${(x + barW / 2).toFixed(1)}" y="${H - 7}" text-anchor="middle"
+              font-size="10" fill="var(--text-faint)">${r.year}</text>`;
+  });
+
+  chartEl.innerHTML = `${svgEl(W, H)}
+    <text x="${PAD_L}" y="11" font-size="10" fill="var(--text-faint)">${moneyAxis(top)}</text>
+    ${bars}
+    </svg>`;
+
+  /* ---- the numbers behind the bars ---- */
+
+  const anyEmployer = rows.some((r) => r.employer > 0);
+  const anyBonus = rows.some((r) => r.bonuses > 0);
+
+  listEl.innerHTML = `
+    <div class="form-group" style="margin-top:4px">
+      ${rows.slice().reverse().map((r) => `
+        <div class="year-row">
+          <div class="year-head">
+            <strong>${r.year}${r.inProgress ? ' <span class="pill">so far</span>' : ''}</strong>
+            <strong>${money(r.total)}</strong>
+          </div>
+          <div class="year-parts">
+            <span>Pay ${money(r.basePay)}</span>
+            ${anyBonus ? `<span>Bonuses ${money(r.bonuses)}</span>` : ''}
+            ${anyEmployer ? `<span>Employer 401(k) ${money(r.employer)}</span>` : ''}
+          </div>
+        </div>`).join('')}
+    </div>
+    <p class="note" style="margin-top:10px">
+      Pay is an estimate: it spreads each position's rate evenly across the days you held it.
+      Bonuses are exact, counted in the year they were received.
+    </p>`;
+}
+
 /* ===================== bonuses ===================== */
 
 function renderBonuses() {
@@ -668,6 +768,7 @@ function renderAll() {
     renderPeriodChips();
     renderBackupNudge();
     renderComp();
+    renderIncomeYears();
     return;
   }
 
@@ -682,5 +783,6 @@ function renderAll() {
   renderLiquidity();
   renderLedger();
   renderComp();
+  renderIncomeYears();
   renderBonuses();
 }

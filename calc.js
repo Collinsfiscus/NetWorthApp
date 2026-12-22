@@ -33,6 +33,8 @@ const Calc = (() => {
   // Midnight on the same calendar day, for comparing dates without times.
   const dayStart = (d) => new Date(d.getFullYear(), d.getMonth(), d.getDate());
 
+  const DAY_MS = 24 * 60 * 60 * 1000;
+
   const categoryKind = (categoryId) =>
     CATEGORIES.find((c) => c.id === categoryId)?.kind;
 
@@ -261,6 +263,143 @@ const Calc = (() => {
     return Math.round(annualSalary(comp) * comp.employeeContribPct);
   }
 
+  /* ---------- income by calendar year ---------- */
+
+  const daysInYear = (year) =>
+    ((year % 4 === 0 && year % 100 !== 0) || year % 400 === 0) ? 366 : 365;
+
+  /*
+   * How many days of a calendar year a pay record was in force.
+   *
+   * Both ends are inclusive: a job running 1 Jan to 31 Dec covers the whole
+   * year, not one day short of it. A record with no end date runs to the end
+   * of the year asked about.
+   */
+  function daysActiveInYear(comp, year) {
+    const jan1 = new Date(year, 0, 1);
+    const dec31 = new Date(year, 11, 31);
+
+    const start = dayStart(parseDate(comp.effectiveDate));
+    const end = comp.endDate ? dayStart(parseDate(comp.endDate)) : dec31;
+
+    const from = start > jan1 ? start : jan1;
+    const to = end < dec31 ? end : dec31;
+    if (to < from) return 0;
+
+    return Math.round((to - from) / DAY_MS) + 1;
+  }
+
+  /*
+   * Base pay earned during a calendar year, prorated across every record
+   * that was in force during it.
+   *
+   * This is an ESTIMATE, and deliberately a simple one. It assumes pay
+   * arrived evenly across the days each record was active, which is what
+   * salaried and regular hourly work look like. It cannot know about unpaid
+   * leave, overtime, or a week between jobs that was not recorded. Treat it
+   * as "what this job pays, for the part of the year you held it".
+   */
+  function basePayInYear(year) {
+    return COMPENSATION.reduce((sum, c) => {
+      const days = daysActiveInYear(c, year);
+      if (!days) return sum;
+      return sum + Math.round(annualSalary(c) * days / daysInYear(year));
+    }, 0);
+  }
+
+  // Employer retirement money over the same prorated basis.
+  function employerRetirementInYear(year) {
+    return COMPENSATION.reduce((sum, c) => {
+      const days = daysActiveInYear(c, year);
+      if (!days) return sum;
+      return sum + Math.round(totalEmployerRetirement(c) * days / daysInYear(year));
+    }, 0);
+  }
+
+  // Bonuses are dated events, so these are exact rather than estimated.
+  function bonusesInYear(year) {
+    return INCOME_EVENTS
+      .filter((e) => parseDate(e.date).getFullYear() === year)
+      .reduce((sum, e) => sum + e.amount, 0);
+  }
+
+  /*
+   * One row per calendar year, oldest first, from the first thing recorded
+   * to the latest -- including future-dated records, so a bonus booked for
+   * next year still appears rather than vanishing.
+   */
+  function incomeByYear({ asOf = new Date() } = {}) {
+    const years = [];
+    COMPENSATION.forEach((c) => {
+      years.push(parseDate(c.effectiveDate).getFullYear());
+      if (c.endDate) years.push(parseDate(c.endDate).getFullYear());
+    });
+    INCOME_EVENTS.forEach((e) => years.push(parseDate(e.date).getFullYear()));
+    if (!years.length) return [];
+
+    const thisYear = asOf.getFullYear();
+    const first = Math.min(...years);
+    const last = Math.max(...years, thisYear);
+
+    const rows = [];
+    for (let year = first; year <= last; year += 1) {
+      const basePay = basePayInYear(year);
+      const bonuses = bonusesInYear(year);
+      const employer = employerRetirementInYear(year);
+
+      // A year with nothing at all is a gap, not a zero-income year worth a bar
+      if (!basePay && !bonuses && !employer) continue;
+
+      rows.push({
+        year,
+        basePay,
+        bonuses,
+        employer,
+        total: basePay + bonuses + employer,
+        /*
+         * The current year is still running, so its figure is not comparable
+         * to a finished one. Flagged rather than hidden -- seeing the year so
+         * far is useful, mistaking it for a pay cut is not.
+         */
+        inProgress: year === thisYear,
+      });
+    }
+    return rows;
+  }
+
+  /*
+   * Growth in what the job pays, from the earliest record to the one in
+   * force now. Compares annualised figures, so an hourly job and a salaried
+   * one sit on the same scale.
+   */
+  function payGrowth(asOf = new Date()) {
+    const history = [...COMPENSATION]
+      .sort((a, b) => parseDate(a.effectiveDate) - parseDate(b.effectiveDate));
+    if (history.length < 2) return null;
+
+    const first = history[0];
+    const latest = currentCompensation(asOf) || history[history.length - 1];
+    if (first.id === latest.id) return null;
+
+    const from = annualSalary(first);
+    const to = annualSalary(latest);
+    if (!from) return null;
+
+    const years =
+      (parseDate(latest.effectiveDate) - parseDate(first.effectiveDate)) / (DAY_MS * 365.25);
+
+    return {
+      from, to, first, latest, years,
+      changePct: (to - from) / from,
+      /*
+       * Compound annual growth rate. Averaging the yearly changes would
+       * overstate it; pay compounds, since each raise is applied to the
+       * previous figure.
+       */
+      annualizedPct: years >= 1 ? Math.pow(to / from, 1 / years) - 1 : null,
+    };
+  }
+
   /* ---------- income actually received ---------- */
 
   function incomeEventsBetween(startDate, endDate) {
@@ -319,6 +458,8 @@ const Calc = (() => {
     categoryTotal, totalAssets, totalLiabilities, netWorth, liquidAssets,
     periodChange, periodChangePct, debtToAssetRatio, categoryBreakdown,
     currentCompensation, compensationHistory, annualSalary, isCurrentOn,
+    daysInYear, daysActiveInYear, basePayInYear, employerRetirementInYear,
+    bonusesInYear, incomeByYear, payGrowth,
     employerAuto, employerMatch, totalEmployerRetirement,
     unclaimedMatch, baseAnnualComp, employeeContribution,
     bonusesInLast12Months, trailing12MonthIncome, netWorthToIncomeRatio,

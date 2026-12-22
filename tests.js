@@ -284,6 +284,102 @@ check('and employer figures are null, not zero',
   Calc.totalEmployerRetirement(Calc.currentCompensation(new Date('2026-01-01T12:00:00'))), null);
 reload();
 
+/* ---------- income by calendar year ---------- */
+
+check('a normal year has 365 days', Calc.daysInYear(2023), 365);
+check('a leap year has 366',        Calc.daysInYear(2024), 366);
+check('1900 was not a leap year',   Calc.daysInYear(1900), 365);
+check('2000 was',                   Calc.daysInYear(2000), 366);
+
+/*
+ * Acme runs from 2024-06-01 with no end date. June 1 to Dec 31 inclusive is
+ * 214 days of a 366-day year, so 2024 earns 100,000 x 214/366 = 58,469.95.
+ */
+check('days active in the starting year', Calc.daysActiveInYear(FIXTURE.compensation[0], 2024), 214);
+check('a full later year counts every day', Calc.daysActiveInYear(FIXTURE.compensation[0], 2025), 365);
+check('nothing before it started', Calc.daysActiveInYear(FIXTURE.compensation[0], 2023), 0);
+
+checkClose('base pay is prorated across the part-year',
+  Calc.basePayInYear(2024), Math.round($(100000) * 214 / 366), 100);
+check('a full year earns the full salary', Calc.basePayInYear(2025), $(100000));
+check('a year before any job earns nothing', Calc.basePayInYear(2023), 0);
+
+// Employer retirement money prorates the same way
+check('employer money over a full year', Calc.employerRetirementInYear(2025), $(7000));
+
+/*
+ * An internship: hourly, three months, in a year with no other work. It must
+ * contribute its own months and nothing more.
+ */
+Store.addCompensation({
+  effectiveDate: '2023-06-01', endDate: '2023-08-31',
+  company: 'Intern Inc', jobTitle: 'Intern', employmentType: 'Internship',
+  payType: 'hourly', hourlyRate: $(20), hoursPerWeek: 40, baseSalary: 0,
+  employeeContribPct: 0, employerAutoPct: 0,
+  employerMatchCapPct: 0, employerMatchRate: 0, notes: '',
+});
+const internRec = COMPENSATION.find((c) => c.company === 'Intern Inc');
+
+check('June 1 to Aug 31 inclusive is 92 days',
+  Calc.daysActiveInYear(internRec, 2023), 92);
+checkClose('the internship year earns only its months',
+  Calc.basePayInYear(2023), Math.round($(41600) * 92 / 365), 100);   // $20/hr x 40 x 52
+check('and nothing leaks into the following year',
+  Calc.daysActiveInYear(internRec, 2024), 0);
+check('an internship with no plan adds no employer money',
+  Calc.employerRetirementInYear(2023), 0);
+
+/* ---------- the yearly rows ---------- */
+
+const years = Calc.incomeByYear({ asOf: new Date('2025-07-01T12:00:00') });
+const yearOf = (y) => years.find((r) => r.year === y);
+
+check('years with no income at all are skipped', yearOf(2022), undefined);
+check('the internship year is listed', !!yearOf(2023), true);
+check('its total is pay plus nothing else', yearOf(2023).total, yearOf(2023).basePay);
+check('a finished year is not flagged in progress', yearOf(2024).inProgress, false);
+check('the current year is', yearOf(2025).inProgress, true);
+check('rows run oldest first', years[0].year < years[years.length - 1].year, true);
+
+// The fixture's only bonus is dated 2024-03-01, so it belongs to 2024
+check('bonuses land in the year received', yearOf(2024).bonuses, $(10000));
+check('and not in a neighbouring year',    yearOf(2025).bonuses, 0);
+check('a year total is its parts added up',
+  yearOf(2024).total, yearOf(2024).basePay + yearOf(2024).bonuses + yearOf(2024).employer);
+reload();
+
+check('no records at all gives no rows',
+  (Store.replaceAll({ ...JSON.parse(JSON.stringify(FIXTURE)), compensation: [], incomeEvents: [] }),
+   Calc.incomeByYear().length), 0);
+reload();
+
+/* ---------- pay growth ---------- */
+
+check('one record alone has no growth to show', Calc.payGrowth(), null);
+
+// A raise from 100,000 to 125,000 exactly two years later
+Store.addCompensation({
+  effectiveDate: '2026-06-01', endDate: null,
+  company: 'Acme', jobTitle: 'Senior Engineer', employmentType: 'Full-time',
+  payType: 'salary', baseSalary: $(125000), hourlyRate: 0, hoursPerWeek: 0,
+  employeeContribPct: 0.08, employerAutoPct: 0.03,
+  employerMatchCapPct: 0.04, employerMatchRate: 1, notes: '',
+});
+
+const g = Calc.payGrowth(new Date('2026-07-01T12:00:00'));
+check('it compares the first record with the one in force', g.from, $(100000));
+check('and the latest', g.to, $(125000));
+checkClose('total growth', g.changePct, 0.25);
+checkClose('measured across two years', g.years, 2, 0.01);
+
+/*
+ * Compounded, not averaged: 25% over two years is 11.8% a year, not 12.5%.
+ * Averaging would overstate every raise.
+ */
+checkClose('growth per year compounds', g.annualizedPct, Math.pow(1.25, 1 / 2) - 1);
+check('which is less than halving the total', g.annualizedPct < 0.125, true);
+reload();
+
 /* ---------- income actually received ---------- */
 
 // As of Dec 2024, the March 2024 bonus is inside the trailing year
