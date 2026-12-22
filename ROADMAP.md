@@ -35,6 +35,15 @@ features that demand new recurring input.
 - [x] Pay records and bonuses editable and deletable from the Career tab
 - [x] Clearer wording for contributions and the Growth tab's empty state
 
+## v4 — done
+
+- [x] Contributions recorded per account, not just per period
+- [x] Real rate of return per account (Modified Dietz), with deposits removed
+- [x] Index price series imported from a downloaded CSV; no network at runtime
+- [x] Returns tab: your return vs the index over exactly the same dates
+- [x] Guards against confidently-wrong numbers (short periods, stale index
+      files, deposits that contradict balances)
+
 ## Free — derive entirely from data already entered
 
 **Liquid vs. illiquid net worth.** A vehicle can easily be 40%+ of total

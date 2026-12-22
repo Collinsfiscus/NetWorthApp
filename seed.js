@@ -20,9 +20,10 @@
 // Keeps money readable where it is written out: D(1000) -> 100000
 const D = (dollars) => Math.round(dollars * 100);
 
-// 2 added CONTRIBUTION records; 3 added the `archived` column on accounts.
+// 2 added CONTRIBUTION records; 3 added the `archived` column on accounts;
+// 4 added per-account contributions and benchmark price series.
 // Older files still import cleanly -- they simply lack those fields.
-const SCHEMA_VERSION = 3;
+const SCHEMA_VERSION = 4;
 
 const SEED = {
   schemaVersion: SCHEMA_VERSION,
@@ -103,21 +104,46 @@ const SEED = {
   incomeEvents: [],
 
   /*
-   * periodId -> cents of new money added during that period.
+   * periodId -> cents paid in during that period, across everything.
    *
-   * "New money" means everything you put in from income: 401(k) contributions
-   * (yours and the employer's), money moved into savings or brokerage, and
-   * loan principal you paid down. It does NOT include investment gains.
-   *
-   * Optional, but it is what lets the app split each period's change into
-   * "money I added" and "the market did it" -- the most useful thing it knows.
+   * Kept for backwards compatibility: this is what schema 2 and 3 recorded,
+   * and old backups still carry it. New entries use accountContributions
+   * below, and the whole-period figure is then just their sum.
    */
   contributions: {},
+
+  /*
+   * periodId -> accountId -> cents paid into THAT account during the period.
+   *
+   * This is what makes a real rate of return possible. If a Roth IRA goes
+   * from $8,000 to $15,000, that is only a 88% gain if you added nothing; if
+   * you paid in $6,000 of it, the actual return is nothing like that. Without
+   * knowing the deposits, comparing an account to an index is meaningless.
+   *
+   * Optional per account and per period. Accounts without it fall back to
+   * showing raw growth, clearly marked as not a return.
+   */
+  accountContributions: {},
+
+  /*
+   * Market index price series, for comparing an account's return against.
+   *
+   * benchmarkId -> { id, name, points: [{ date, level }] }
+   *
+   * Imported from a CSV you download yourself (Yahoo Finance, Stooq, etc).
+   * Nothing is fetched at runtime: the app has no backend and must work
+   * offline, and a baked-in table of returns would go stale silently.
+   *
+   * Levels are plain numbers, not money -- an index level has no currency and
+   * only ratios between two of them are ever used.
+   */
+  benchmarks: {},
 
   // Optional free text per period, annotated onto the net worth chart.
   periodNotes: {},
 
   meta: {
-    lastExport: null,   // ISO date of the last CSV export; drives the backup nudge
+    lastExport: null,        // ISO date of the last CSV export; drives the backup nudge
+    perAccountContributions: true,  // show the "paid in" column on the entry form
   },
 };

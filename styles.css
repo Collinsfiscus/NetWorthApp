@@ -814,3 +814,109 @@ body.sheet-open .fab { display: none; }
   justify-content: space-between;
   gap: 12px;
 }
+
+
+/* ---------- entry form: balance + paid-in side by side ---------- */
+
+/*
+ * Two numbers per account needs more room than one, so the name moves to its
+ * own line rather than squeezing three things onto one at 390pt wide.
+ */
+.entry-row {
+  padding: 10px 0;
+  border-bottom: 1px solid var(--border);
+}
+.entry-row:last-child { border-bottom: none; }
+
+.entry-name {
+  font-size: 14px;
+  margin-bottom: 7px;
+}
+
+.entry-fields {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 8px;
+}
+
+.mini-field { display: block; }
+.mini-field > span {
+  display: block;
+  font-size: 10px;
+  font-weight: 600;
+  letter-spacing: 0.04em;
+  text-transform: uppercase;
+  color: var(--text-faint);
+  margin-bottom: 3px;
+}
+.mini-field .input { text-align: right; }
+
+/* The "record what I paid in" switch */
+.switch-row {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 12px;
+  cursor: pointer;
+}
+.switch-row > span:first-child { flex: 1; font-size: 14px; }
+.switch-row .field-hint { display: block; margin-top: 3px; }
+.switch-row input[type="checkbox"] {
+  flex: none;
+  width: 22px;
+  height: 22px;
+  margin-top: 2px;
+  accent-color: var(--accent);
+}
+
+/* ---------- returns vs benchmark ---------- */
+
+.return-card {
+  border: 1px solid var(--border);
+  border-radius: var(--radius);
+  padding: 12px 14px;
+  margin-bottom: 10px;
+  background: var(--surface);
+}
+
+.return-head {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 10px;
+  margin-bottom: 10px;
+}
+
+/*
+ * Three columns: your return, the index, the gap. Equal width so the eye
+ * compares them directly rather than ranking them by size.
+ */
+.return-cols {
+  display: grid;
+  grid-template-columns: repeat(3, 1fr);
+  gap: 8px;
+}
+.return-cols > div { display: flex; flex-direction: column; gap: 3px; }
+.return-cols .k {
+  font-size: 10px;
+  font-weight: 600;
+  letter-spacing: 0.04em;
+  text-transform: uppercase;
+  color: var(--text-faint);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.return-cols .v {
+  font-size: 17px;
+  font-variant-numeric: tabular-nums;
+}
+.return-cols .neutral { color: var(--text); }
+
+/* An account whose deposits aren't tracked: shown, but visibly set apart */
+.return-card.untracked { border-style: dashed; }
+.return-note {
+  font-size: 13px;
+  line-height: 1.5;
+  color: var(--text-muted);
+}

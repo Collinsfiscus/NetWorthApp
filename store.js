@@ -23,7 +23,7 @@ const STORAGE_KEY = 'networth.state.v1';
  * came from.
  */
 let CATEGORIES, ACCOUNTS, PERIODS, BALANCES, COMPENSATION, INCOME_EVENTS,
-    PERIOD_NOTES, CONTRIBUTIONS, META;
+    PERIOD_NOTES, CONTRIBUTIONS, ACCOUNT_CONTRIBUTIONS, BENCHMARKS, META;
 
 const Store = (() => {
 
@@ -50,6 +50,8 @@ const Store = (() => {
     INCOME_EVENTS = state.incomeEvents;
     PERIOD_NOTES  = state.periodNotes;
     CONTRIBUTIONS = state.contributions;
+    ACCOUNT_CONTRIBUTIONS = state.accountContributions;
+    BENCHMARKS    = state.benchmarks;
     META          = state.meta;
   }
 
@@ -77,7 +79,14 @@ const Store = (() => {
     s.incomeEvents  = s.incomeEvents  ?? [];
     s.periodNotes   = s.periodNotes   ?? {};
     s.contributions = s.contributions ?? {};   // added in schema 2
+    s.accountContributions = s.accountContributions ?? {};   // added in schema 4
+    s.benchmarks    = s.benchmarks    ?? {};                 // added in schema 4
     s.meta          = s.meta          ?? { lastExport: null };
+    s.meta.perAccountContributions = s.meta.perAccountContributions ?? true;
+    // Points must stay in date order; everything that reads them assumes it
+    Object.values(s.benchmarks).forEach((b) => {
+      b.points = (b.points || []).sort((x, y) => Calc.parseDate(x.date) - Calc.parseDate(y.date));
+    });
     s.accounts.forEach((a) => {
       a.isLiquid = a.isLiquid ?? false;
       a.archived = a.archived ?? false;   // added in schema 3
@@ -198,6 +207,9 @@ const Store = (() => {
   function deleteAccount(id) {
     state.accounts = state.accounts.filter((a) => a.id !== id);
     Object.keys(state.balances).forEach((pid) => { delete state.balances[pid][id]; });
+    Object.keys(state.accountContributions).forEach((pid) => {
+      delete state.accountContributions[pid][id];
+    });
     save();
   }
 
@@ -254,6 +266,7 @@ const Store = (() => {
     delete state.balances[id];
     delete state.periodNotes[id];
     delete state.contributions[id];
+    delete state.accountContributions[id];
     save();
   }
 
@@ -278,6 +291,58 @@ const Store = (() => {
   function setContribution(periodId, cents) {
     if (cents === null || cents === undefined) delete state.contributions[periodId];
     else state.contributions[periodId] = cents;
+    save();
+  }
+
+  /*
+   * Money paid into one account during one period. null removes it, meaning
+   * "not tracked" rather than "added nothing" -- a real zero is meaningful
+   * (a quarter where you deposited nothing into a brokerage) and the two give
+   * different answers when computing a return.
+   */
+  function setAccountContribution(periodId, accountId, cents) {
+    const forPeriod = state.accountContributions[periodId] ?? {};
+    if (cents === null || cents === undefined) delete forPeriod[accountId];
+    else forPeriod[accountId] = cents;
+
+    if (Object.keys(forPeriod).length) state.accountContributions[periodId] = forPeriod;
+    else delete state.accountContributions[periodId];
+    save();
+  }
+
+  // Replace a whole period's per-account contributions in one write.
+  function setAccountContributions(periodId, entries) {
+    const cleaned = {};
+    Object.entries(entries).forEach(([accountId, cents]) => {
+      if (cents !== null && cents !== undefined) cleaned[accountId] = cents;
+    });
+    if (Object.keys(cleaned).length) state.accountContributions[periodId] = cleaned;
+    else delete state.accountContributions[periodId];
+    save();
+  }
+
+  /* ---------- benchmarks ---------- */
+
+  /*
+   * Store an index price series. Replaces any series with the same id, so
+   * re-importing a longer download simply updates it rather than duplicating.
+   */
+  function putBenchmark({ id, name, points }) {
+    const clean = points
+      .filter((p) => p.date && Number.isFinite(p.level))
+      .sort((a, b) => Calc.parseDate(a.date) - Calc.parseDate(b.date));
+    state.benchmarks[id] = { id, name, points: clean };
+    save();
+    return state.benchmarks[id];
+  }
+
+  function deleteBenchmark(id) {
+    delete state.benchmarks[id];
+    save();
+  }
+
+  function setPref(key, value) {
+    state.meta[key] = value;
     save();
   }
 
@@ -343,6 +408,8 @@ const Store = (() => {
     addAccount, updateAccount, deleteAccount, setAccountArchived,
     addPeriod, updatePeriod, deletePeriod, inferGranularity,
     setBalances, setPeriodNote, setContribution,
+    setAccountContribution, setAccountContributions,
+    putBenchmark, deleteBenchmark, setPref,
     addCompensation, updateCompensation, deleteCompensation,
     addIncomeEvent, updateIncomeEvent, deleteIncomeEvent,
     markExported, daysSinceExport,

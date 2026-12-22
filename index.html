@@ -82,8 +82,16 @@
   <!-- ============ Growth ============ -->
   <div class="view" id="view-growth" hidden>
     <header class="view-head">
-      <h1>Growth</h1>
+      <h1>Returns</h1>
+      <button class="btn" id="btn-benchmarks">Benchmarks</button>
     </header>
+
+    <section class="section">
+      <h2>How your accounts did</h2>
+      <p class="note">Your actual rate of return, with deposits taken out, against an index over the same dates.</p>
+      <div id="bench-picker"></div>
+      <div id="returns"></div>
+    </section>
 
     <section class="section">
       <h2>What drove it</h2>
@@ -169,7 +177,7 @@
   </button>
   <button class="tab" data-view="growth">
     <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 20V10M12 20V4M18 20v-7"/></svg>
-    <span>Growth</span>
+    <span>Returns</span>
   </button>
   <button class="tab" data-view="career">
     <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 8h16v11H4zM9 8V5h6v3"/></svg>

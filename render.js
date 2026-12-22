@@ -667,6 +667,172 @@ function renderBonuses() {
   });
 }
 
+
+/* ===================== returns vs benchmark ===================== */
+
+// Which benchmark the Returns tab is comparing against. UI state, not saved data.
+let selectedBenchmark = null;
+
+function renderReturns() {
+  const picker = document.getElementById('bench-picker');
+  const el = document.getElementById('returns');
+  if (!el) return;
+
+  const benchmarks = Calc.benchmarkList();
+
+  // Keep the selection valid if a benchmark was removed
+  if (selectedBenchmark && !benchmarks.some((b) => b.id === selectedBenchmark)) selectedBenchmark = null;
+  if (!selectedBenchmark && benchmarks.length) selectedBenchmark = benchmarks[0].id;
+
+  picker.innerHTML = benchmarks.length > 1
+    ? `<div class="chips">${benchmarks.map((b) => `
+        <button class="chip ${b.id === selectedBenchmark ? 'active' : ''}" data-bench="${escapeHtml(b.id)}">
+          ${escapeHtml(b.name)}
+        </button>`).join('')}</div>`
+    : '';
+
+  picker.querySelectorAll('[data-bench]').forEach((b) => {
+    b.onclick = () => { selectedBenchmark = b.dataset.bench; renderReturns(); };
+  });
+
+  /*
+   * Only accounts that can actually hold investments. Comparing a checking
+   * account to the S&P 500 would be noise -- it is not invested in anything,
+   * so "underperforming the market" tells you nothing you would act on.
+   */
+  const investable = ACCOUNTS.filter(
+    (a) => ['retirement', 'investments'].includes(a.category) && Calc.everRecorded(a.id));
+
+  if (!investable.length) {
+    el.innerHTML = `<div class="empty">
+      <p><strong>No investment accounts with history yet.</strong></p>
+      <p>Once a retirement or investment account has balances in two periods, its return shows up here.</p>
+    </div>`;
+    return;
+  }
+
+  const rows = investable.map((a) => Calc.accountComparison(a.id, selectedBenchmark));
+  const anyTracked = rows.some((r) => r.tracked > 0);
+
+  // Nothing can be computed until deposits are recorded, so say exactly that
+  if (!anyTracked) {
+    el.innerHTML = `<div class="empty">
+      <p><strong>One number short of a real return.</strong></p>
+      <p>Your Roth might have gone from $8,000 to $15,000 \u2014 but if $6,000 of that was money you
+      paid in, the actual return is nothing like 88%. Deposits have to be subtracted before a
+      comparison to the market means anything.</p>
+      <p>So when you record a period, fill in the <strong>Paid in</strong> box next to each
+      investment account. One quarter of that and this page starts working.</p>
+      <button class="btn primary" id="returns-cta">Record a period</button>
+    </div>`;
+    const cta = document.getElementById('returns-cta');
+    if (cta) cta.onclick = () => UI.openBalanceEntry();
+    return;
+  }
+
+  const benchName = selectedBenchmark ? BENCHMARKS[selectedBenchmark].name : null;
+
+  const cell = (value, tone) => value === null
+    ? '<span class="muted">\u2014</span>'
+    : `<span class="${tone || toneOf(value)}">${signedPct(value)}</span>`;
+
+  const card = (r) => {
+    const account = ACCOUNTS.find((a) => a.id === r.accountId);
+
+    if (!r.tracked) {
+      // Honest fallback: raw growth, explicitly not called a return
+      const latest = PERIODS[PERIODS.length - 1];
+      const growth = latest ? Calc.accountGrowth(r.accountId, latest.id) : null;
+      return `
+        <div class="return-card untracked">
+          <div class="return-head">
+            <strong>${escapeHtml(account.name)}</strong>
+            <span class="muted small">no deposits recorded</span>
+          </div>
+          <div class="return-note">
+            ${growth === null
+              ? 'Not enough balance history yet to measure anything.'
+              : `Grew ${signedPct(growth)} last period \u2014 but that includes any money you paid
+                 in, so it is not a return and cannot be compared to an index. Fill in
+                 <strong>paid in</strong> next time to turn this into one.`}
+          </div>
+        </div>`;
+    }
+
+    /*
+     * The actual dates measured, not just a count. A return is meaningless
+     * without knowing how long it covers, and these periods are deliberately
+     * not uniform.
+     */
+    const first = r.periods[0];
+    const firstPrev = PERIODS[PERIODS.indexOf(first) - 1];
+    const lastMeasured = r.periods[r.periods.length - 1];
+    const span = `${escapeHtml(shortLabel(firstPrev))} \u2192 ${escapeHtml(shortLabel(lastMeasured))}`;
+
+    /*
+     * A dash in the index column has a reason, and the reason matters: the
+     * usual one is that the downloaded file stops before these dates. Saying
+     * so is the difference between a fixable gap and a mystery.
+     */
+    const gap = (selectedBenchmark && r.benchmarkReturn === null) ? `
+      <div class="return-note" style="margin-top:9px">
+        ${escapeHtml(benchName)} has no prices covering these dates \u2014 import a file that
+        reaches ${escapeHtml(PERIODS[PERIODS.length - 1].date)}.
+      </div>` : '';
+
+    /*
+     * Two contradictory numbers, so neither is shown as a result. Pointing at
+     * the likely cause is more use than a figure that cannot be true.
+     */
+    if (r.implausible) {
+      return `
+        <div class="return-card untracked">
+          <div class="return-head">
+            <strong>${escapeHtml(account.name)}</strong>
+            <span class="muted small">${span}</span>
+          </div>
+          <div class="return-note">
+            These figures contradict each other: the deposits recorded are larger than this
+            account ever held, which would mean losing more than everything. Check the balance
+            and the <strong>paid in</strong> amount for ${escapeHtml(shortLabel(lastMeasured))}.
+          </div>
+        </div>`;
+    }
+
+    return `
+      <div class="return-card">
+        <div class="return-head">
+          <strong>${escapeHtml(account.name)}</strong>
+          <span class="muted small">${span}</span>
+        </div>
+        <div class="return-cols">
+          <div><span class="k">You</span><span class="v">${cell(r.myReturn)}</span></div>
+          <div><span class="k">${escapeHtml(benchName || 'Index')}</span><span class="v">${cell(r.benchmarkReturn, 'neutral')}</span></div>
+          <div><span class="k">Difference</span><span class="v">${cell(r.difference)}</span></div>
+        </div>
+        ${gap}
+      </div>`;
+  };
+
+  const missingBenchmark = !benchmarks.length ? `
+    <div class="empty" style="margin-bottom:14px">
+      <p><strong>No index to compare against yet.</strong></p>
+      <p>Your own returns are below. Import an S&amp;P 500 price history and they get a benchmark
+      beside them.</p>
+      <button class="btn primary" id="returns-bench-cta">Import an index</button>
+    </div>` : '';
+
+  el.innerHTML = missingBenchmark + rows.map(card).join('') + `
+    <p class="note" style="margin-top:14px">
+      Returns use the Modified Dietz method: deposits are subtracted from the gain, and counted as
+      invested for half the period. It assumes money went in steadily rather than all on one day,
+      so treat these as close rather than exact.
+    </p>`;
+
+  const benchCta = document.getElementById('returns-bench-cta');
+  if (benchCta) benchCta.onclick = () => UI.openBenchmarks();
+}
+
 /* ===================== backup nudge ===================== */
 
 /*
@@ -724,6 +890,8 @@ function renderAll() {
     renderPeriodChips();
     renderBackupNudge();
     renderGrowth();
+    renderReturns();
+    renderComp();
     return;
   }
 
@@ -737,6 +905,7 @@ function renderAll() {
   renderAllocation();
   renderLiquidity();
   renderGrowth();
+  renderReturns();
   renderLedger();
   renderComp();
   renderBonuses();
