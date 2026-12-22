@@ -108,21 +108,6 @@ Quarterly entry should take under 5 minutes. Measure new features against that.
     redundant. It is still stored because the CSV carries it.
   - Chart axis labels come from the label text (`render.js: shortLabel`), not
     from `granularity`, so nothing has to be kept in sync.
-- **Contribution** — new money added from income (401(k) including employer,
-  savings, brokerage deposits, loan principal paid down). Excludes investment
-  gains. Unrecorded is `null`, which is **not** the same as a recorded `0`.
-  Stored two ways:
-  - `accountContributions[periodId][accountId]` — the real record, entered
-    beside each balance. Required for any rate of return.
-  - `contributions[periodId]` — a single whole-period figure. Legacy (schema
-    2–3) and still accepted. `Calc.contributionFor` prefers the per-account
-    sum when any exist, so there is one answer, not two.
-- **Benchmark** — an imported index price series: `{ id, name, points: [{date,
-  level}] }`, kept sorted by date. Levels are plain numbers, not cents — only
-  ratios between two of them are used. Imported from a CSV the owner
-  downloads (Yahoo, Stooq, a broker). **Never fetched at runtime**: there is no
-  backend, the app must work offline, and a baked-in return table would go
-  stale silently.
 - **Balance** — one amount for one Account in one Period. The core record.
   Balances are entered manually, never derived from transactions. **There are no
   transactions in this app.**
@@ -169,35 +154,6 @@ All of these must match the source spreadsheet exactly.
 - `Net Worth-to-Income Ratio` = current Net Worth ÷ Trailing 12-Month Income.
   Uses actual income received, not target comp.
 - Category `% of Assets` = category total ÷ Total Assets
-
-Rate of return (`calc.js`), the only non-obvious maths in the app:
-
-- `Account Return(a, p)` = (end − start − paidIn) ÷ (start + paidIn ÷ 2),
-  the **Modified Dietz** method. The naive (end − start) ÷ start is wrong for
-  any account you pay into, because deposits masquerade as gains. Halving
-  `paidIn` in the denominator assumes money went in evenly across the period,
-  which is what paycheck contributions look like.
-- Returns across periods **compound**, never add: +10% then −10% is −1%.
-  `Calc.chainLink` does this; so does `difference`, which is
-  (1 + mine) ÷ (1 + theirs) − 1, not a subtraction of percentages.
-- A benchmark is only ever compared over **the same periods** the account has
-  a return for (`benchmarkCumulativeFor`). Comparing three tracked quarters
-  against the index's full history would be meaningless.
-
-Three guards exist because each produces a confidently wrong number otherwise:
-
-- **No contribution recorded → no return.** Raw growth is shown instead and is
-  explicitly not called a return.
-- **Period shorter than 20 days → no return.** Granularity is mixed by design,
-  so a year-end and a Q1 entry can sit one day apart; a paycheck landing in
-  that gap reads as a several-hundred-percent return.
-- **Both benchmark dates resolving to the same price → `null`, not 0%.**
-  Happens when the downloaded file ends before the periods do. Returning 0
-  would invent a flat market and make every account look like it beat or
-  missed it. Index lookups also refuse to reach back more than 45 days.
-- A return below **−100% is impossible** (you cannot lose more than you put
-  in) and is flagged as contradictory data rather than displayed — it means a
-  mistyped deposit or a stale balance.
 
 Edge cases:
 - An account with no balance entered for a period contributes **0**, and renders
@@ -257,6 +213,18 @@ works too, minus the service worker.
 - Prefer adding to an existing file over creating a new one.
 - Explain changes in plain language — the owner is learning to code and reads
   every diff. Comment the non-obvious *why*, not the obvious *what*.
+
+## Removed deliberately — do not re-add without asking
+
+A v4 built per-account contributions, a Modified Dietz rate of return, and an
+S&P comparison from an imported index CSV. It was removed in v5: with six
+periods, five of them annual, there is not enough history for a return to say
+anything, and it added a second number to type per account every quarter.
+
+The CSV importer still reads `CONTRIBUTION`, `ACCOUNT_CONTRIBUTION`,
+`BENCHMARK` and `BENCHMARK_POINT` rows and skips them, so schema 2–4 backups
+restore without error. If it is ever wanted again, the whole implementation
+(with its tests) is in git at `e8210dc`.
 
 ## Source of truth
 

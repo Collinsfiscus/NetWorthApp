@@ -149,271 +149,6 @@ check('re-dating re-derives granularity',
   PERIODS.find((p) => p.id === inferred.id).granularity, 'annual');
 reload();
 
-/* ---------- per-account contributions ---------- */
-
-Store.setAccountContribution('2025Q1', 'brokerage', $(1000));
-check('per-account contribution reads back',
-  Calc.accountContribution('2025Q1', 'brokerage'), $(1000));
-check('an untracked account reads null',
-  Calc.accountContribution('2025Q1', 'k401'), null);
-check('a recorded zero is not the same as untracked',
-  (Store.setAccountContribution('2025Q1', 'k401', 0),
-   Calc.accountContribution('2025Q1', 'k401')), 0);
-check('a recorded zero counts as tracked',
-  Calc.hasAccountContribution('2025Q1', 'k401'), true);
-
-// Per-account figures add up to the period total, overriding any older figure
-Store.setContribution('2025Q1', $(99));
-check('per-account entries win over the whole-period figure',
-  Calc.contributionFor('2025Q1'), $(1000));
-
-Store.setAccountContribution('2025Q1', 'brokerage', null);
-Store.setAccountContribution('2025Q1', 'k401', null);
-check('removing them falls back to the whole-period figure',
-  Calc.contributionFor('2025Q1'), $(99));
-reload();
-
-// Deleting an account takes its contributions with it
-Store.setAccountContribution('2025Q1', 'brokerage', $(500));
-Store.deleteAccount('brokerage');
-check('deleting an account clears its contributions',
-  Calc.accountContribution('2025Q1', 'brokerage'), null);
-reload();
-
-/* ---------- rate of return ---------- */
-
-/*
- * Brokerage over 2023 -> 2024: $3,000 to $4,000, a rise of $1,000.
- *
- * Raw growth is +33.3%. But if $400 of that rise was deposited, the real
- * return is (4000 - 3000 - 400) / (3000 + 200) = 600 / 3200 = 18.75%.
- */
-check('no return without a contribution recorded',
-  Calc.accountReturn('brokerage', '2024'), null);
-
-Store.setAccountContribution('2024', 'brokerage', $(400));
-checkClose('deposits are stripped out of the return',
-  Calc.accountReturn('brokerage', '2024'), 600 / 3200);
-
-// A deposit that accounts for the whole rise is a zero return, not a gain
-Store.setAccountContribution('2024', 'brokerage', $(1000));
-checkClose('a rise that was entirely deposits is a 0% return',
-  Calc.accountReturn('brokerage', '2024'), 0);
-
-// Depositing more than it grew means the investments actually lost money
-Store.setAccountContribution('2024', 'brokerage', $(1500));
-check('depositing more than the gain is a negative return',
-  Calc.accountReturn('brokerage', '2024') < 0, true);
-
-// Raw growth ignores deposits entirely -- which is why it is labelled differently
-checkClose('raw growth still shows the full rise',
-  Calc.accountGrowth('brokerage', '2024'), 1000 / 3000);
-
-check('the first period has no return to compute',
-  Calc.accountReturn('brokerage', PERIODS[0].id), null);
-
-/*
- * The 401(k) held exactly $0 at the end of 2023, so 2024 has no base to earn
- * a return on. That must read as "cannot say", not a division by zero.
- */
-Store.setAccountContribution('2024', 'k401', 0);
-check('a zero base gives no return rather than Infinity',
-  Calc.accountReturn('k401', '2024'), null);
-
-/*
- * 2024 ends 2024-12-31 and 2025Q1 is dated 2025-01-01: one day apart, which
- * mirrors how a year-end and a Q1 snapshot really get entered. A paycheck
- * landing in that gap would otherwise read as a vast "return".
- */
-check('the fixture really does have a one-day gap',
-  Calc.periodSpanDays('2025Q1'), 1);
-Store.setAccountContribution('2025Q1', 'brokerage', $(400));
-check('a one-day gap yields no return',
-  Calc.accountReturn('brokerage', '2025Q1'), null);
-check('a year-long gap is long enough', Calc.periodSpanDays('2024'), 366);
-reload();
-
-/* ---------- compounding ---------- */
-
-checkClose('two periods compound rather than add',
-  Calc.chainLink([0.1, -0.1]), -0.01);
-check('chaining nothing gives null', Calc.chainLink([null, null]), null);
-checkClose('nulls are skipped, not treated as zero', Calc.chainLink([0.1, null]), 0.1);
-
-/* ---------- benchmarks ---------- */
-
-/*
- * Deliberately no price on 2023-12-31 (a Sunday), so the nearest-earlier
- * lookup is exercised rather than assumed.
- */
-Store.putBenchmark({
-  id: 'test_index',
-  name: 'Test Index',
-  points: [
-    { date: '2023-12-29', level: 100 },
-    { date: '2024-12-31', level: 110 },
-  ],
-});
-
-check('a date with no price of its own uses the last one before it',
-  Calc.benchmarkLevelAt('test_index', '2023-12-31'), 100);
-checkClose('benchmark return between two dates',
-  Calc.benchmarkReturn('test_index', '2023-12-31', '2024-12-31'), 0.1);
-checkClose('benchmark return across one period',
-  Calc.benchmarkReturnForPeriod('test_index', '2024'), 0.1);
-check('the first period has no benchmark return either',
-  Calc.benchmarkReturnForPeriod('test_index', PERIODS[0].id), null);
-check('a date before the series starts has no level',
-  Calc.benchmarkLevelAt('test_index', '2020-01-01'), null);
-check('an unknown benchmark is null',
-  Calc.benchmarkLevelAt('nope', '2024-12-31'), null);
-
-/*
- * The trap this guards: a downloaded file that stops before your periods do.
- * Both period dates then land on the same final price, and a naive
- * calculation reports a flat 0% market that never happened -- making every
- * account look like it beat or missed an index that was never measured.
- */
-check('a date long after the series ends has no level',
-  Calc.benchmarkLevelAt('test_index', '2026-06-01'), null);
-check('both ends on the same price is unknown, not 0%',
-  Calc.benchmarkReturn('test_index', '2024-12-31', '2025-01-10'), null);
-check('a period past the end of the file has no benchmark return',
-  Calc.benchmarkReturn('test_index', '2026-01-01', '2026-06-01'), null);
-
-// Within the lookback window a nearby earlier price is still the right one
-check('a price 40 days earlier is still usable',
-  Calc.benchmarkLevelAt('test_index', '2025-02-05'), 110);
-
-// Points arriving out of order must still be usable
-Store.putBenchmark({
-  id: 'unsorted',
-  name: 'Unsorted',
-  points: [
-    { date: '2024-12-31', level: 110 },
-    { date: '2023-12-29', level: 100 },
-  ],
-});
-checkClose('points are sorted on the way in',
-  Calc.benchmarkReturn('unsorted', '2023-12-31', '2024-12-31'), 0.1);
-
-/* ---------- account against benchmark ---------- */
-
-Store.setAccountContribution('2024', 'brokerage', $(400));
-const cmp = Calc.accountComparison('brokerage', 'test_index');
-
-check('one period is comparable', cmp.tracked, 1);
-checkClose('your return', cmp.myReturn, 600 / 3200);
-checkClose('the index over the same dates', cmp.benchmarkReturn, 0.1);
-
-/*
- * The difference compounds too: beating 10% with 18.75% is not "+8.75%",
- * it is (1.1875 / 1.10) - 1 = 7.95%.
- */
-checkClose('the difference is compounded, not subtracted',
-  cmp.difference, (1 + 600 / 3200) / 1.1 - 1);
-check('you beat the index here', cmp.difference > 0, true);
-
-/*
- * The benchmark must span only the periods the account can be measured over.
- * Comparing one tracked year against the index's whole history would flatter
- * or damn the account for time it was never measured.
- */
-check('only tracked periods count', Calc.periodsWithReturn('brokerage').length, 1);
-
-Store.setAccountContribution('2024', 'brokerage', null);
-const none = Calc.accountComparison('brokerage', 'test_index');
-check('nothing tracked means nothing to compare', none.tracked, 0);
-check('and no return', none.myReturn, null);
-check('and no benchmark figure either', none.benchmarkReturn, null);
-check('and no difference', none.difference, null);
-
-/*
- * Contradictory data: claiming more was deposited than the account could
- * ever have held. The result is worse than -100%, which is impossible, so it
- * is flagged rather than presented as performance.
- */
-Store.setAccountContribution('2024', 'brokerage', $(9000));
-const broken = Calc.accountComparison('brokerage', 'test_index');
-check('an impossible return is flagged', broken.implausible, true);
-check('and no difference is offered from it', broken.difference, null);
-check('a normal loss is not flagged', Calc.isImplausible(-0.5), false);
-check('exactly -100% is not flagged', Calc.isImplausible(-1), false);
-check('null is not flagged', Calc.isImplausible(null), false);
-
-Store.setAccountContribution('2024', 'brokerage', $(400));
-check('a sane return is not flagged',
-  Calc.accountComparison('brokerage', 'test_index').implausible, false);
-
-// No benchmark chosen: your own return still computes
-Store.setAccountContribution('2024', 'brokerage', $(400));
-const solo = Calc.accountComparison('brokerage', null);
-checkClose('your return works without any benchmark', solo.myReturn, 600 / 3200);
-check('with no benchmark there is nothing to compare to', solo.benchmarkReturn, null);
-check('and so no difference', solo.difference, null);
-reload();
-
-/* ---------- importing an index CSV ---------- */
-
-// Yahoo Finance style
-const yahoo = CSV.parseBenchmark(
-  'Date,Open,High,Low,Close,Adj Close,Volume\n' +
-  '2024-12-31,100,101,99,100.5,100,1000\n' +
-  '2025-03-28,110,111,109,110.5,110,2000\n',
-  { id: 'y', name: 'Yahoo' });
-check('a Yahoo-style file imports', yahoo.points.length, 2);
-check('Adj Close is preferred over Close', yahoo.points[0].level, 100);
-
-// US date format, a currency symbol, and thousands separators
-const us = CSV.parseBenchmark(
-  'Date,Close/Last\n12/31/2024,"$4,500.00"\n03/28/2025,"$4,950.00"\n',
-  { id: 'u', name: 'US' });
-check('MM/DD/YYYY dates are converted', us.points[0].date, '2024-12-31');
-check('currency symbols and commas are stripped', us.points[1].level, 4950);
-
-// Rows out of order, plus junk rows that should be skipped rather than fatal
-const messy = CSV.parseBenchmark(
-  'Date,Close\n2025-03-28,110\n2024-12-31,100\nnull,null\n2025-01-15,\n',
-  { id: 'm', name: 'Messy' });
-check('unparseable rows are skipped', messy.points.length, 2);
-check('and the rest come back in date order', messy.points[0].date, '2024-12-31');
-
-checkThrows('a file with no date column is refused',
-  () => CSV.parseBenchmark('Foo,Bar\n1,2\n', { id: 'x', name: 'X' }));
-checkThrows('a file with no price column is refused',
-  () => CSV.parseBenchmark('Date,Volume\n2025-01-01,5\n', { id: 'x', name: 'X' }));
-checkThrows('a file with no usable rows is refused',
-  () => CSV.parseBenchmark('Date,Close\nnope,nope\n', { id: 'x', name: 'X' }));
-
-/* ---------- growth breakdown ---------- */
-
-check('no contribution recorded',        Calc.contributionFor('2024'), null);
-check('hasContribution is false',        Calc.hasContribution('2024'), false);
-check('no split without a contribution', Calc.marketAndOther('2024'), null);
-check('growth periods empty',            Calc.growthPeriods().length, 0);
-check('market share undefined',          Calc.marketShareOfGrowth(), null);
-
-// 2024 net worth rose 6,000. If 4,000 was money added, 2,000 is market.
-Store.setContribution('2024', $(4000));
-check('contribution reads back', Calc.contributionFor('2024'), $(4000));
-check('market is the residual',  Calc.marketAndOther('2024'), $(2000));
-check('period now counted',      Calc.growthPeriods().length, 1);
-checkClose('market share of growth', Calc.marketShareOfGrowth(), 2 / 6, 0.0001);
-
-// A recorded zero means "I saved nothing", NOT "untracked"
-Store.setContribution('2025Q1', 0);
-check('a recorded zero is tracked',      Calc.hasContribution('2025Q1'), true);
-check('zero contribution reads as 0',    Calc.contributionFor('2025Q1'), 0);
-check('all growth attributed to market', Calc.marketAndOther('2025Q1'), $(6000));
-
-// Contributing more than the gain means the market lost money
-Store.setContribution('2023', $(20000));
-check('market can be negative', Calc.marketAndOther('2023'), $(12000 - 20000));
-
-// Removing it returns the period to untracked
-Store.setContribution('2023', null);
-check('null removes tracking', Calc.hasContribution('2023'), false);
-
 /* ---------- compensation ---------- */
 
 const comp = Calc.currentCompensation(new Date(2024, 11, 1));
@@ -483,14 +218,7 @@ check('date renders as entered',
  * possible moment.
  */
 reload();
-Store.setContribution('2024', $(4000));
-Store.setContribution('2025Q1', 0);
 Store.setAccountArchived('checking', true);
-Store.setAccountContribution('2024', 'brokerage', $(4000));
-Store.putBenchmark({
-  id: 'sp', name: 'S&P 500',
-  points: [{ date: '2024-12-31', level: 4769.83 }, { date: '2025-03-31', level: 5254.35 }],
-});
 
 const exported = CSV.build();
 const restored = CSV.toState(exported);
@@ -509,14 +237,7 @@ check('round trip keeps the archived flag',
   restored.accounts.find((a) => a.id === 'checking').archived, true);
 check('round trip keeps unarchived accounts unarchived',
   restored.accounts.find((a) => a.id === 'savings').archived, false);
-check('round trip keeps per-account contributions',
-  restored.accountContributions['2024'].brokerage, $(4000));
-check('round trip keeps the benchmark name',
-  restored.benchmarks.sp.name, 'S&P 500');
-check('round trip keeps every benchmark point',
-  restored.benchmarks.sp.points.length, 2);
-check('round trip keeps fractional index levels exactly',
-  restored.benchmarks.sp.points[1].level, 5254.35);
+
 check('round trip keeps period notes', restored.periodNotes['2025Q1'], 'Bought a car');
 
 // A recorded zero must stay recorded, not vanish into "never entered"
@@ -524,32 +245,55 @@ check('round trip preserves a recorded zero', restored.balances['2023'].savings,
 check('round trip does not invent a missing balance',
   restored.balances['2022'].checking, undefined);
 
-// Contributions were added in schema 2; a recorded zero must survive as zero
-check('round trip keeps a contribution',      restored.contributions['2024'], $(4000));
-check('round trip keeps a zero contribution', restored.contributions['2025Q1'], 0);
-check('round trip does not invent a contribution',
-  restored.contributions['2022'], undefined);
-
 // Re-running the whole calculation on the restored data must agree
 Store.replaceAll(JSON.parse(JSON.stringify(restored)));
 check('net worth survives a round trip', Calc.netWorth('2025Q1'), $(25000));
 check('assets survive a round trip',     Calc.totalAssets('2025Q1'), $(43000));
-check('growth survives a round trip',    Calc.marketAndOther('2024'), $(2000));
+check('liabilities survive a round trip', Calc.totalLiabilities('2025Q1'), $(18000));
 reload();
 
 /* ---------- backward compatibility ---------- */
 
 /*
- * Older backups must keep working. A version 1 file has no CONTRIBUTION rows
- * and no `archived` column; both must read as absent rather than failing.
+ * Older backups must keep working, including the ones holding data this
+ * version no longer uses. A schema 2-4 file carries CONTRIBUTION,
+ * ACCOUNT_CONTRIBUTION and BENCHMARK rows; those must be skipped quietly
+ * while everything else restores intact.
  */
-const v1 = exported
-  .split('\r\n')
-  .filter((line) => !line.startsWith('CONTRIBUTION,'))
-  .join('\r\n');
+const withDropped = exported.split('\r\n');
+const header = withDropped[0];
+const idx = (name) => header.split(',').indexOf(name);
+const pad = (cells) => {
+  const row = new Array(header.split(',').length).fill('');
+  Object.entries(cells).forEach(([k, v]) => { row[idx(k)] = v; });
+  return row.map(CSV.escapeField).join(',');
+};
+
+const v4 = [
+  ...withDropped,
+  pad({ record_type: 'CONTRIBUTION', period_id: '2024', amount: '4000.00' }),
+  pad({ record_type: 'ACCOUNT_CONTRIBUTION', period_id: '2024', account_id: 'brokerage', amount: '2500.00' }),
+  pad({ record_type: 'BENCHMARK', id: 'sp', name: 'S&P 500' }),
+  pad({ record_type: 'BENCHMARK_POINT', id: 'sp', date: '2024-12-31' }),
+].join('\r\n');
+
+const fromV4 = CSV.toState(v4);
+check('a version 4 backup still imports', fromV4.accounts.length, FIXTURE.accounts.length);
+check('and keeps every period', fromV4.periods.length, FIXTURE.periods.length);
+check('and keeps every balance', fromV4.balances['2025Q1'].checking, $(7000));
+check('and keeps pay records', fromV4.compensation.length, FIXTURE.compensation.length);
+check('contributions are dropped, not carried', fromV4.contributions, undefined);
+check('benchmarks are dropped, not carried', fromV4.benchmarks, undefined);
+
+// And the figures still come out right after such an import
+Store.replaceAll(JSON.parse(JSON.stringify(fromV4)));
+check('a version 4 import still totals correctly',
+  Calc.netWorth('2025Q1'), $(25000));
+reload();
+
+const v1 = exported;
 const fromV1 = CSV.toState(v1);
 check('an older file still imports', fromV1.accounts.length, FIXTURE.accounts.length);
-check('an older file has no contributions', Object.keys(fromV1.contributions).length, 0);
 
 // Strip the archived column entirely, as a schema-1 export would have
 const headerCells = exported.split('\r\n')[0].split(',');
@@ -633,7 +377,8 @@ check('seed ships no periods',      SEED.periods.length, 0);
 check('seed ships no balances',     Object.keys(SEED.balances).length, 0);
 check('seed ships no compensation', SEED.compensation.length, 0);
 check('seed ships no income events',SEED.incomeEvents.length, 0);
-check('seed ships no contributions',Object.keys(SEED.contributions).length, 0);
+check('the seed carries no removed buckets',
+  SEED.contributions === undefined && SEED.benchmarks === undefined, true);
 check('seed ships no period notes', Object.keys(SEED.periodNotes).length, 0);
 
 /* ---------- render ---------- */

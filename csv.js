@@ -26,7 +26,7 @@ const CSV = (() => {
     'type', 'notes',
     'company', 'job_title', 'employment_type', 'base_salary',
     'employee_contrib_pct', 'employer_auto_pct', 'employer_match_cap_pct', 'employer_match_rate',
-    'schema_version', 'kind', 'level',
+    'schema_version', 'kind',
   ];
 
   /* ---------------- writing ---------------- */
@@ -101,35 +101,6 @@ const CSV = (() => {
 
     Object.entries(PERIOD_NOTES).forEach(([periodId, note]) =>
       lines.push(row({ record_type: 'PERIOD_NOTE', period_id: periodId, notes: note })));
-
-    // Added in schema 2. A version 1 file simply has none of these.
-    Object.entries(CONTRIBUTIONS).forEach(([periodId, cents]) =>
-      lines.push(row({
-        record_type: 'CONTRIBUTION', period_id: periodId,
-        amount: (cents / 100).toFixed(2),
-      })));
-
-    // Added in schema 4: what was paid into each account, period by period
-    Object.entries(ACCOUNT_CONTRIBUTIONS).forEach(([periodId, forPeriod]) =>
-      Object.entries(forPeriod).forEach(([accountId, cents]) =>
-        lines.push(row({
-          record_type: 'ACCOUNT_CONTRIBUTION', period_id: periodId,
-          account_id: accountId, amount: (cents / 100).toFixed(2),
-        }))));
-
-    /*
-     * Index price series. These can run to hundreds of rows, which is the
-     * main reason a backup file is bigger than the rest of the data suggests.
-     * They are included so a restore brings back a working comparison without
-     * re-downloading anything.
-     */
-    Object.values(BENCHMARKS).forEach((b) => {
-      lines.push(row({ record_type: 'BENCHMARK', id: b.id, name: b.name }));
-      b.points.forEach((pt) =>
-        lines.push(row({
-          record_type: 'BENCHMARK_POINT', id: b.id, date: pt.date, level: pt.level,
-        })));
-    });
 
     // \r\n line endings, because Excel on Windows expects them
     return lines.join('\r\n');
@@ -211,9 +182,8 @@ const CSV = (() => {
     const next = {
       schemaVersion: SCHEMA_VERSION,
       categories: [], accounts: [], periods: [], balances: {},
-      compensation: [], incomeEvents: [], periodNotes: {}, contributions: {},
-      accountContributions: {}, benchmarks: {},
-      meta: { lastExport: null, perAccountContributions: true },
+      compensation: [], incomeEvents: [], periodNotes: {},
+      meta: { lastExport: null },
     };
 
     let sawVersion = null;
@@ -283,33 +253,16 @@ const CSV = (() => {
           next.periodNotes[get(r, 'period_id')] = get(r, 'notes');
           break;
 
+        /*
+         * Dropped in schema 5. Named here rather than left to the default so
+         * it is obvious these are deliberately discarded, not forgotten: a
+         * version 2-4 backup still restores everything the app now uses.
+         */
         case 'CONTRIBUTION':
-          next.contributions[get(r, 'period_id')] = toCents(get(r, 'amount'));
+        case 'ACCOUNT_CONTRIBUTION':
+        case 'BENCHMARK':
+        case 'BENCHMARK_POINT':
           break;
-
-        case 'ACCOUNT_CONTRIBUTION': {
-          const pid = get(r, 'period_id');
-          next.accountContributions[pid] = next.accountContributions[pid] || {};
-          next.accountContributions[pid][get(r, 'account_id')] = toCents(get(r, 'amount'));
-          break;
-        }
-
-        case 'BENCHMARK': {
-          const id = get(r, 'id');
-          next.benchmarks[id] = next.benchmarks[id] || { id, name: '', points: [] };
-          next.benchmarks[id].name = get(r, 'name');
-          break;
-        }
-
-        case 'BENCHMARK_POINT': {
-          const id = get(r, 'id');
-          next.benchmarks[id] = next.benchmarks[id] || { id, name: id, points: [] };
-          const level = parseFloat(get(r, 'level'));
-          if (Number.isFinite(level)) {
-            next.benchmarks[id].points.push({ date: get(r, 'date'), level });
-          }
-          break;
-        }
 
         default:
           // Unknown row types are ignored rather than fatal, so a newer file
@@ -331,72 +284,6 @@ const CSV = (() => {
     if (!next.categories.length) next.categories = JSON.parse(JSON.stringify(SEED.categories));
 
     return next;
-  }
-
-  /* ---------------- importing an index price series ---------------- */
-
-  /*
-   * Read a market index CSV downloaded from somewhere else -- Yahoo Finance,
-   * Stooq, a broker's export. These all have a date column and a closing
-   * price column, but disagree on everything else: column names, column
-   * order, extra columns, and date format.
-   *
-   * So rather than demanding one exact format, find the date column and the
-   * best available price column by name, and ignore the rest.
-   */
-  const PRICE_COLUMNS = [
-    'adj close', 'adjclose', 'adj_close',   // preferred: includes dividends
-    'close', 'close/last', 'closing price', 'price', 'value', 'level',
-  ];
-
-  function normaliseDate(raw) {
-    const text = String(raw).trim();
-
-    // Already YYYY-MM-DD
-    let m = text.match(/^(\d{4})-(\d{1,2})-(\d{1,2})/);
-    if (m) return `${m[1]}-${m[2].padStart(2, '0')}-${m[3].padStart(2, '0')}`;
-
-    // US style MM/DD/YYYY, which is what most US exports produce
-    m = text.match(/^(\d{1,2})\/(\d{1,2})\/(\d{4})/);
-    if (m) return `${m[3]}-${m[1].padStart(2, '0')}-${m[2].padStart(2, '0')}`;
-
-    // Compact YYYYMMDD
-    m = text.match(/^(\d{4})(\d{2})(\d{2})$/);
-    if (m) return `${m[1]}-${m[2]}-${m[3]}`;
-
-    return null;
-  }
-
-  function parseBenchmark(text, { id, name }) {
-    const rows = parse(text);
-    if (rows.length < 2) throw new Error('That file has no data rows.');
-
-    const header = rows[0].map((h) => h.trim().toLowerCase().replace(/^"|"$/g, ''));
-    const dateIdx = header.findIndex((h) => h === 'date' || h.includes('date'));
-    if (dateIdx === -1) throw new Error('No date column found in that file.');
-
-    let priceIdx = -1;
-    for (const wanted of PRICE_COLUMNS) {
-      priceIdx = header.findIndex((h) => h === wanted);
-      if (priceIdx !== -1) break;
-    }
-    if (priceIdx === -1) priceIdx = header.findIndex((h) => h.includes('close'));
-    if (priceIdx === -1) {
-      throw new Error('No price column found. Expected one named Close, Adj Close, Price or Value.');
-    }
-
-    const points = [];
-    rows.slice(1).forEach((r) => {
-      const date = normaliseDate(r[dateIdx] ?? '');
-      // Strip currency symbols and thousands separators before parsing
-      const level = parseFloat(String(r[priceIdx] ?? '').replace(/[$,\s]/g, ''));
-      if (date && Number.isFinite(level) && level > 0) points.push({ date, level });
-    });
-
-    if (!points.length) throw new Error('No usable date/price rows were found in that file.');
-
-    points.sort((a, b) => Calc.parseDate(a.date) - Calc.parseDate(b.date));
-    return { id, name, points };
   }
 
   /* ---------------- file handling ---------------- */
@@ -428,6 +315,5 @@ const CSV = (() => {
     Store.markExported();
   }
 
-  return { build, parse, toState, download, filename, escapeField,
-           parseBenchmark, normaliseDate };
+  return { build, parse, toState, download, filename, escapeField };
 })();

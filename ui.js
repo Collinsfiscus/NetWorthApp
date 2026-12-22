@@ -241,47 +241,17 @@ const UI = (() => {
       return [...active, ...archivedHere];
     };
 
-    // Whether to ask what was paid into each account, as well as its balance
-    const perAccount = META.perAccountContributions !== false;
-
-    const paidInValue = (accountId) => (existing && Calc.hasAccountContribution(existing.id, accountId))
-      ? moneyInputValue(Calc.accountContribution(existing.id, accountId))
-      : '';
-
-    const accountRow = (a) => {
-      const name = `${escapeHtml(a.name)}${a.archived ? ' <span class="pill">archived</span>' : ''}`;
-
-      if (!perAccount) {
-        return `
-          <div class="money-row">
-            <label for="bal_${a.id}">${name}</label>
-            ${moneyInput(`bal_${a.id}`, valueFor(a.id), '\u2014')}
-          </div>`;
-      }
-
-      return `
-        <div class="entry-row">
-          <div class="entry-name">${name}</div>
-          <div class="entry-fields">
-            <label class="mini-field">
-              <span>Balance</span>
-              ${moneyInput(`bal_${a.id}`, valueFor(a.id), '\u2014')}
-            </label>
-            <label class="mini-field">
-              <span>Paid in</span>
-              ${moneyInput(`paid_${a.id}`, paidInValue(a.id), '\u2014')}
-            </label>
-          </div>
-        </div>`;
-    };
-
     const groups = CATEGORIES.map((cat) => {
       const accounts = accountsToShow(cat);
       if (!accounts.length) return '';
       return `
         <div class="form-group">
           <div class="form-group-head">${escapeHtml(cat.label)}${cat.kind === 'liability' ? ' <span class="muted">(balances as positive numbers)</span>' : ''}</div>
-          ${accounts.map(accountRow).join('')}
+          ${accounts.map((a) => `
+            <div class="money-row">
+              <label for="bal_${a.id}">${escapeHtml(a.name)}${a.archived ? ' <span class="pill">archived</span>' : ''}</label>
+              ${moneyInput(`bal_${a.id}`, valueFor(a.id), '\u2014')}
+            </div>`).join('')}
         </div>`;
     }).join('');
 
@@ -295,32 +265,9 @@ const UI = (() => {
 
       ${prior && !existing ? `<p class="form-note">Prefilled from ${escapeHtml(prior.label)}. Change what moved, leave the rest.</p>` : ''}
 
-      <div class="form-group">
-        <label class="switch-row">
-          <span>
-            <strong>Record what I paid in</strong>
-            <span class="field-hint">Adds a "paid in" box to each account. Needed to work out a
-            real rate of return \u2014 without it, deposits look like gains.</span>
-          </span>
-          <input type="checkbox" id="toggle-peraccount" ${perAccount ? 'checked' : ''}>
-        </label>
-      </div>
-
       ${groups}
 
-      ${perAccount ? '' : `
-      <div class="form-group">
-        <div class="form-group-head">Money you paid in <span class="muted">(optional)</span></div>
-        <p class="form-note">
-          Roughly how much of your own money went in this period \u2014 paycheck deductions into
-          your 401(k), the employer's share, transfers into savings or a brokerage, extra
-          payments against a loan. Not investment gains.
-        </p>
-        ${field('Paid in this period',
-          moneyInput('p_contrib', existing && CONTRIBUTIONS[existing.id] !== undefined
-            ? moneyInputValue(CONTRIBUTIONS[existing.id]) : '', '\u2014'),
-          'A rough figure is fine.')}
-      </div>`}
+
 
       <div class="form-group">
         ${field('Note (optional)',
@@ -364,36 +311,11 @@ const UI = (() => {
 
           Store.setBalances(period.id, entries);
 
-          if (perAccount) {
-            const paid = {};
-            ACCOUNTS.forEach((a) => {
-              const input = document.getElementById(`paid_${a.id}`);
-              if (!input) {
-                // Not on screen: keep whatever was already recorded
-                if (Calc.hasAccountContribution(period.id, a.id)) {
-                  paid[a.id] = Calc.accountContribution(period.id, a.id);
-                }
-                return;
-              }
-              const cents = parseMoney(input.value);
-              if (cents !== null) paid[a.id] = cents;
-            });
-            Store.setAccountContributions(period.id, paid);
-          } else {
-            // null here means "not tracked", which differs from a real zero
-            Store.setContribution(period.id, parseMoney(document.getElementById('p_contrib').value));
-          }
           Store.setPeriodNote(period.id, document.getElementById('p_note').value);
 
           closeSheet();
           App.refresh();
           toast(`Saved ${period.label}.`);
-        };
-
-        // Flipping the switch redraws the form with or without the extra column
-        document.getElementById('toggle-peraccount').onchange = (e) => {
-          Store.setPref('perAccountContributions', e.target.checked);
-          openBalanceEntry(periodId);
         };
 
         const del = document.getElementById('delete-period');
@@ -675,109 +597,6 @@ const UI = (() => {
     });
   }
 
-  /* ---------------- market benchmarks ---------------- */
-
-  /*
-   * Index price series, imported from a CSV you download yourself.
-   *
-   * Nothing is fetched at runtime on purpose: the app has no server, has to
-   * work offline, and a hardcoded table of returns would quietly go stale.
-   * Downloading a file occasionally is the honest tradeoff.
-   */
-  function openBenchmarks() {
-    const existing = Calc.benchmarkList();
-
-    const list = existing.length ? `
-      <div class="form-group">
-        <div class="form-group-head">Imported</div>
-        ${existing.map((b) => {
-          const first = b.points[0];
-          const last = b.points[b.points.length - 1];
-          return `
-            <div class="list-row">
-              <div>
-                <div>${escapeHtml(b.name)}</div>
-                <div class="muted small">${b.points.length} prices \u00b7 ${escapeHtml(first.date)} to ${escapeHtml(last.date)}</div>
-              </div>
-              <button class="btn tiny danger-text" data-delbench="${escapeHtml(b.id)}">Remove</button>
-            </div>`;
-        }).join('')}
-      </div>` : '';
-
-    const body = `
-      <p class="sheet-intro">
-        Import a price history for an index \u2014 the S&amp;P 500, a total market fund, whatever you
-        want to measure yourself against. Your accounts are then compared to it over exactly the
-        dates you have balances for.
-      </p>
-
-      ${list}
-
-      <div class="form-group">
-        <div class="form-group-head">Add one</div>
-        <p class="form-note">
-          Download a price history as CSV from a free source \u2014 Yahoo Finance, Stooq, or your
-          broker. Monthly or daily both work. Any file with a date column and a closing price
-          column will do; extra columns are ignored.
-        </p>
-        ${field('Name it', '<input type="text" id="b_name" class="input" placeholder="S&amp;P 500" autocomplete="off">',
-          'Whatever you want it called. Defaults to the filename.')}
-        <input type="file" id="bench-file" accept=".csv,text/csv" class="input" style="margin-top:10px">
-      </div>
-
-      <p class="form-note">
-        Nothing is downloaded automatically and nothing here leaves your phone. Re-import a longer
-        file any time to extend the history \u2014 it replaces the old one rather than duplicating it.
-      </p>`;
-
-    openSheet({
-      title: 'Market benchmarks',
-      body,
-      footer: '<button class="btn wide" data-close>Done</button>',
-      onMount: () => {
-        document.querySelectorAll('[data-delbench]').forEach((btn) => {
-          btn.onclick = () => {
-            const bench = BENCHMARKS[btn.dataset.delbench];
-            if (!confirm(`Remove ${bench.name}? Your balances are not affected.`)) return;
-            Store.deleteBenchmark(btn.dataset.delbench);
-            openBenchmarks();
-            App.refresh();
-          };
-        });
-
-        document.getElementById('bench-file').onchange = (e) => {
-          const file = e.target.files[0];
-          if (!file) return;
-
-          const typed = document.getElementById('b_name').value.trim();
-          // Falling back to the filename saves a step in the common case
-          const name = typed || file.name.replace(/\.csv$/i, '');
-          const id = name.toLowerCase().replace(/[^a-z0-9]+/g, '_').replace(/^_|_$/g, '') || 'benchmark';
-
-          const reader = new FileReader();
-          reader.onload = () => {
-            let parsed;
-            try {
-              parsed = CSV.parseBenchmark(String(reader.result), { id, name });
-            } catch (err) {
-              toast(err.message, 'bad');
-              e.target.value = '';
-              return;
-            }
-
-            Store.putBenchmark(parsed);
-            openBenchmarks();
-            App.refresh();
-            toast(`${name}: ${parsed.points.length} prices imported.`);
-          };
-
-          reader.onerror = () => toast('That file could not be read.', 'bad');
-          reader.readAsText(file);
-        };
-      },
-    });
-  }
-
   /* ---------------- backup ---------------- */
 
   function openBackup() {
@@ -871,7 +690,6 @@ const UI = (() => {
   return {
     openSheet, closeSheet, toast,
     openBalanceEntry, openAccounts, openCompensation, openIncomeEvent, openBackup,
-    openBenchmarks,
     parseMoney, parsePercent, moneyInputValue, suggestNextPeriod,
   };
 })();

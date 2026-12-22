@@ -35,14 +35,14 @@ features that demand new recurring input.
 - [x] Pay records and bonuses editable and deletable from the Career tab
 - [x] Clearer wording for contributions and the Growth tab's empty state
 
-## v4 — done
+## v4 — built, then removed in v5
 
-- [x] Contributions recorded per account, not just per period
-- [x] Real rate of return per account (Modified Dietz), with deposits removed
-- [x] Index price series imported from a downloaded CSV; no network at runtime
-- [x] Returns tab: your return vs the index over exactly the same dates
-- [x] Guards against confidently-wrong numbers (short periods, stale index
-      files, deposits that contradict balances)
+Per-account contributions, a Modified Dietz rate of return, and an S&P
+comparison from an imported index CSV. Removed because six periods (five of
+them annual) is not enough history for a return to mean anything, and it cost
+a second number per account every quarter. Recoverable from git at `e8210dc`.
+
+Worth revisiting only after several years of genuinely quarterly entries.
 
 ## Free — derive entirely from data already entered
 

@@ -16,7 +16,7 @@ const App = (() => {
 
   /* ---------------- tabs ---------------- */
 
-  const VIEWS = ['overview', 'balances', 'growth', 'career', 'settings'];
+  const VIEWS = ['overview', 'balances', 'career', 'settings'];
   let currentView = 'overview';
 
   /*
@@ -46,7 +46,7 @@ const App = (() => {
      * the content offering something unrelated.
      */
     const fab = document.getElementById('fab-entry');
-    if (fab) fab.hidden = !['overview', 'balances', 'growth'].includes(name);
+    if (fab) fab.hidden = !['overview', 'balances'].includes(name);
 
     // Each tab starts at its own top, the way a native app behaves
     window.scrollTo(0, 0);
@@ -66,7 +66,6 @@ const App = (() => {
     on('fab-entry',    () => UI.openBalanceEntry());
     on('btn-bonus',    () => UI.openIncomeEvent());
     on('btn-accounts', () => UI.openAccounts());
-    on('btn-benchmarks', () => UI.openBenchmarks());
     on('btn-comp',     () => UI.openCompensation());
     on('btn-backup',   () => UI.openBackup());
 
