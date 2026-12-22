@@ -1,0 +1,14 @@
+# Personal data must never be committed. This repository is public.
+#
+# Your real balances, salary and employer live in two places only: the browser
+# storage on your own device, and CSV backups you keep outside this folder.
+*.csv
+my-data.csv
+networth-backup-*.csv
+
+# Editor and OS noise
+.DS_Store
+Thumbs.db
+*.swp
+.vscode/
+.idea/

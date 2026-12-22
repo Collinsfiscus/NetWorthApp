@@ -1,0 +1,45 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Tests — Net Worth</title>
+<style>
+  body { font: 14px/1.5 system-ui, -apple-system, "Segoe UI", sans-serif;
+         margin: 0; padding: 24px; background: #f6f7f8; color: #15191c; }
+  h1 { font-size: 18px; margin: 0 0 4px; }
+  p.sub { margin: 0 0 18px; color: #5c666e; }
+  #summary { font-size: 16px; margin-bottom: 16px; }
+  .pass { color: #1a7f54; }
+  .fail { color: #b4453a; }
+  table { border-collapse: collapse; width: 100%; max-width: 820px; background: #fff;
+          border: 1px solid #e2e5e8; border-radius: 10px; overflow: hidden; }
+  td { padding: 7px 12px; border-bottom: 1px solid #eef0f2; vertical-align: top; }
+  tr:last-child td { border-bottom: none; }
+  td:first-child { width: 24px; text-align: center; font-weight: 700; }
+  code { background: #f0f2f4; padding: 1px 4px; border-radius: 3px; }
+  @media (prefers-color-scheme: dark) {
+    body { background: #121517; color: #e8ebed; }
+    table { background: #1b2023; border-color: #2c3337; }
+    td { border-bottom-color: #242b2f; }
+    code { background: #2c3337; }
+    .pass { color: #4cc38a; } .fail { color: #e5796c; }
+    p.sub { color: #9aa5ac; }
+  }
+</style>
+</head>
+<body>
+<h1>Calculation tests</h1>
+<p class="sub">Run against invented fixture data, so no personal figures live in this repository.</p>
+<div id="summary"></div>
+<table><tbody id="results"></tbody></table>
+
+<script src="seed.js"></script>
+<script src="tests-fixture.js"></script>
+<script src="store.js"></script>
+<script src="calc.js"></script>
+<script src="csv.js"></script>
+<script src="ui.js"></script>
+<script src="tests.js"></script>
+</body>
+</html>

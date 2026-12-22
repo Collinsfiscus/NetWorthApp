@@ -1,0 +1,282 @@
+/*
+ * Persistence.
+ *
+ * The app's data lives in this browser's localStorage, on this device only.
+ * Nothing is uploaded anywhere -- there is no server to upload it to.
+ *
+ * IMPORTANT, and the reason CSV export exists: this storage is tied to the
+ * installed app. It survives restarts, reboots and app updates, but it is NOT
+ * backed up to iCloud, and deleting the app from the home screen deletes it.
+ * The CSV export is the real backup. The app nags about it on purpose.
+ *
+ * Every read and write below is wrapped in try/catch, because storage can be
+ * unavailable or full (private browsing, blocked site data) and the app should
+ * still render rather than showing a blank screen.
+ */
+
+const STORAGE_KEY = 'networth.state.v1';
+
+/*
+ * These are the live data the rest of the app reads. They are declared with
+ * `let` here, and reassigned whenever state loads or changes, so calc.js and
+ * render.js can keep referring to them by name without knowing where the data
+ * came from.
+ */
+let CATEGORIES, ACCOUNTS, PERIODS, BALANCES, COMPENSATION, INCOME_EVENTS,
+    PERIOD_NOTES, CONTRIBUTIONS, META;
+
+const Store = (() => {
+
+  let state = null;
+
+  /*
+   * The test page turns this off. Without it, running the tests would write
+   * their fixture data straight over whatever is really saved on the device --
+   * checking the maths must never be able to destroy your actual records.
+   */
+  let persist = true;
+  const setPersistence = (on) => { persist = !!on; };
+
+  // Deep copy, so loading the seed twice can't share mutable objects
+  const clone = (o) => JSON.parse(JSON.stringify(o));
+
+  // Point the globals at the current state
+  function bind() {
+    CATEGORIES    = state.categories;
+    ACCOUNTS      = state.accounts;
+    PERIODS       = state.periods;
+    BALANCES      = state.balances;
+    COMPENSATION  = state.compensation;
+    INCOME_EVENTS = state.incomeEvents;
+    PERIOD_NOTES  = state.periodNotes;
+    CONTRIBUTIONS = state.contributions;
+    META          = state.meta;
+  }
+
+  /*
+   * Periods must always be in chronological order, because "previous period"
+   * and the trajectory chart both depend on it. Sorting on every change means
+   * you can backfill an old quarter and it lands in the right place.
+   */
+  function sortPeriods() {
+    state.periods.sort((a, b) => Calc.parseDate(a.date) - Calc.parseDate(b.date));
+  }
+
+  /*
+   * Fill in anything a stored state is missing. This is what lets an older
+   * saved state keep working after the app gains a new field, instead of
+   * throwing on a property that isn't there.
+   */
+  function migrate(s) {
+    s.schemaVersion = s.schemaVersion ?? SCHEMA_VERSION;
+    s.categories    = s.categories    ?? clone(SEED.categories);
+    s.accounts      = s.accounts      ?? [];
+    s.periods       = s.periods       ?? [];
+    s.balances      = s.balances      ?? {};
+    s.compensation  = s.compensation  ?? [];
+    s.incomeEvents  = s.incomeEvents  ?? [];
+    s.periodNotes   = s.periodNotes   ?? {};
+    s.contributions = s.contributions ?? {};   // added in schema 2
+    s.meta          = s.meta          ?? { lastExport: null };
+    s.accounts.forEach((a) => { a.isLiquid = a.isLiquid ?? false; });
+    return s;
+  }
+
+  function load() {
+    let raw = null;
+    try {
+      raw = localStorage.getItem(STORAGE_KEY);
+    } catch (e) {
+      // Storage blocked entirely. Fall through to the seed; the app still runs,
+      // it just can't remember anything between visits.
+      console.warn('Storage unavailable, running from seed data.', e);
+    }
+
+    if (raw) {
+      try {
+        state = migrate(JSON.parse(raw));
+      } catch (e) {
+        // Corrupt JSON. Better to start clean than to crash on every load --
+        // and this is exactly the situation the CSV backup exists for.
+        console.error('Saved data could not be read; falling back to seed.', e);
+        state = migrate(clone(SEED));
+      }
+    } else {
+      state = migrate(clone(SEED));
+    }
+
+    bind();
+    sortPeriods();
+    return state;
+  }
+
+  // Replace everything in memory with the seed, without saving.
+  function loadSeed() {
+    state = migrate(clone(SEED));
+    bind();
+    sortPeriods();
+    return state;
+  }
+
+  function save() {
+    sortPeriods();
+    bind();
+    if (!persist) return true;   // tests run entirely in memory
+    try {
+      localStorage.setItem(STORAGE_KEY, JSON.stringify(state));
+      return true;
+    } catch (e) {
+      console.error('Could not save.', e);
+      return false;
+    }
+  }
+
+  // Swap in a whole state object, e.g. after a CSV import.
+  function replaceAll(next) {
+    state = migrate(next);
+    save();
+    return state;
+  }
+
+  function reset() {
+    state = migrate(clone(SEED));
+    save();
+    return state;
+  }
+
+  /* ---------- mutations ---------- */
+
+  // Readable, collision-proof ids derived from the name: "Roth IRA" -> "roth_ira"
+  function makeId(name, existing) {
+    const base = String(name).toLowerCase()
+      .replace(/[^a-z0-9]+/g, '_')
+      .replace(/^_+|_+$/g, '') || 'item';
+    let id = base, n = 2;
+    while (existing.some((x) => x.id === id)) id = `${base}_${n++}`;
+    return id;
+  }
+
+  function addAccount({ name, category, isLiquid }) {
+    const account = { id: makeId(name, state.accounts), name, category, isLiquid: !!isLiquid };
+    state.accounts.push(account);
+    save();
+    return account;
+  }
+
+  function updateAccount(id, patch) {
+    const a = state.accounts.find((x) => x.id === id);
+    if (a) Object.assign(a, patch);
+    save();
+  }
+
+  /*
+   * Deleting an account also removes its balances. Without that the balances
+   * object keeps rows pointing at an account that no longer exists, which
+   * would quietly inflate nothing but would corrupt a CSV round trip.
+   */
+  function deleteAccount(id) {
+    state.accounts = state.accounts.filter((a) => a.id !== id);
+    Object.keys(state.balances).forEach((pid) => { delete state.balances[pid][id]; });
+    save();
+  }
+
+  function addPeriod({ label, date, granularity }) {
+    const period = { id: makeId(label, state.periods), label, date, granularity };
+    state.periods.push(period);
+    state.balances[period.id] = state.balances[period.id] ?? {};
+    save();
+    return period;
+  }
+
+  function deletePeriod(id) {
+    state.periods = state.periods.filter((p) => p.id !== id);
+    delete state.balances[id];
+    delete state.periodNotes[id];
+    delete state.contributions[id];
+    save();
+  }
+
+  /*
+   * Write one period's balances. `entries` maps accountId -> cents, and only
+   * the accounts present are recorded -- an account left blank in the form
+   * stays unrecorded rather than becoming a zero.
+   */
+  function setBalances(periodId, entries) {
+    state.balances[periodId] = {};
+    Object.entries(entries).forEach(([accountId, cents]) => {
+      if (cents !== null && cents !== undefined) state.balances[periodId][accountId] = cents;
+    });
+    save();
+  }
+
+  /*
+   * Record new money added during a period. null removes it, which means
+   * "not tracked" rather than "added nothing" -- a real zero is meaningful
+   * (a quarter where you saved nothing) and must stay distinguishable.
+   */
+  function setContribution(periodId, cents) {
+    if (cents === null || cents === undefined) delete state.contributions[periodId];
+    else state.contributions[periodId] = cents;
+    save();
+  }
+
+  function setPeriodNote(periodId, note) {
+    if (note && note.trim()) state.periodNotes[periodId] = note.trim();
+    else delete state.periodNotes[periodId];
+    save();
+  }
+
+  function addCompensation(record) {
+    record.id = makeId(`${record.company}_${record.effectiveDate}`, state.compensation);
+    state.compensation.push(record);
+    save();
+    return record;
+  }
+
+  function deleteCompensation(id) {
+    state.compensation = state.compensation.filter((c) => c.id !== id);
+    save();
+  }
+
+  function addIncomeEvent(event) {
+    event.id = makeId(`${event.type}_${event.date}`, state.incomeEvents);
+    state.incomeEvents.push(event);
+    save();
+    return event;
+  }
+
+  function updateIncomeEvent(id, patch) {
+    const e = state.incomeEvents.find((x) => x.id === id);
+    if (e) Object.assign(e, patch);
+    save();
+  }
+
+  function deleteIncomeEvent(id) {
+    state.incomeEvents = state.incomeEvents.filter((e) => e.id !== id);
+    save();
+  }
+
+  function markExported() {
+    const d = new Date();
+    state.meta.lastExport =
+      `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
+    save();
+  }
+
+  // Days since the last CSV export, or null if there has never been one.
+  function daysSinceExport() {
+    if (!state.meta.lastExport) return null;
+    const then = Calc.parseDate(state.meta.lastExport);
+    return Math.floor((new Date() - then) / 86400000);
+  }
+
+  return {
+    get state() { return state; },
+    load, loadSeed, save, replaceAll, reset, makeId, setPersistence,
+    addAccount, updateAccount, deleteAccount,
+    addPeriod, deletePeriod, setBalances, setPeriodNote, setContribution,
+    addCompensation, deleteCompensation,
+    addIncomeEvent, updateIncomeEvent, deleteIncomeEvent,
+    markExported, daysSinceExport,
+  };
+})();

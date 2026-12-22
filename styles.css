@@ -1,0 +1,664 @@
+/*
+ * Mobile-first. Everything is sized for a ~390px phone screen and allowed to
+ * grow on wider screens; nothing is designed desktop-down.
+ *
+ * Colours are defined once as variables, then redefined for dark mode. That
+ * way no colour is written twice and the whole app re-themes from one block.
+ */
+
+:root {
+  --bg:          #f6f7f8;
+  --surface:     #ffffff;
+  --border:      #e2e5e8;
+  --text:        #15191c;
+  --text-dim:    #5c666e;
+  --text-faint:  #8b959c;
+
+  --accent:      #0f6b73;   /* teal, carried over from the spreadsheet */
+  --accent-soft: #e2f0f1;
+
+  --cash:        #3b82c4;
+  --retirement:  #d05a4e;
+  --investments: #e0a33e;
+  --other:       #3f9a6a;
+  --debt:        #8b6fb5;
+
+  --positive:    #1a7f54;
+  --negative:    #b4453a;
+
+  --radius: 12px;
+  --gutter: 16px;
+}
+
+@media (prefers-color-scheme: dark) {
+  :root {
+    --bg:         #121517;
+    --surface:    #1b2023;
+    --border:     #2c3337;
+    --text:       #e8ebed;
+    --text-dim:   #9aa5ac;
+    --text-faint: #6d777e;
+
+    --accent:      #4db6bd;
+    --accent-soft: #15383b;
+
+    --cash:        #5fa0dd;
+    --retirement:  #e4776a;
+    --investments: #edbb5e;
+    --other:       #5cb98a;
+    --debt:        #a68ccf;
+
+    --positive:    #4cc38a;
+    --negative:    #e5796c;
+  }
+}
+
+* { box-sizing: border-box; }
+
+body {
+  margin: 0;
+  background: var(--bg);
+  color: var(--text);
+  font: 15px/1.5 -apple-system, BlinkMacSystemFont, "Segoe UI", system-ui, sans-serif;
+  /* Stops iOS from inflating text sizes in landscape */
+  -webkit-text-size-adjust: 100%;
+}
+
+#app {
+  max-width: 720px;
+  margin: 0 auto;
+  /* Bottom padding clears the fixed tab bar, plus the home indicator */
+  padding: 0 var(--gutter) calc(96px + env(safe-area-inset-bottom));
+}
+
+/* ---------- views ---------- */
+
+.view[hidden] { display: none; }
+
+.view-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  flex-wrap: wrap;
+  padding: 28px 0 8px;
+}
+.view-head h1 {
+  margin: 0;
+  font-size: 28px;
+  font-weight: 650;
+  letter-spacing: -0.02em;
+}
+
+/* ---------- tab bar ---------- */
+
+.tabbar {
+  position: fixed;
+  left: 0;
+  right: 0;
+  bottom: 0;
+  z-index: 40;
+  display: flex;
+  background: var(--surface);
+  border-top: 1px solid var(--border);
+  padding-bottom: env(safe-area-inset-bottom);
+  /* Frosted, the way a native tab bar reads over scrolling content */
+  -webkit-backdrop-filter: saturate(180%) blur(18px);
+  backdrop-filter: saturate(180%) blur(18px);
+}
+
+.tab {
+  flex: 1;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 3px;
+  padding: 8px 2px 7px;
+  background: none;
+  border: none;
+  font: inherit;
+  font-size: 10.5px;
+  font-weight: 550;
+  color: var(--text-faint);
+  cursor: pointer;
+  -webkit-tap-highlight-color: transparent;
+  /* Stops the label wrapping on narrow phones */
+  min-width: 0;
+}
+
+.tab svg {
+  width: 21px;
+  height: 21px;
+  fill: none;
+  stroke: currentColor;
+  stroke-width: 2;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+}
+
+.tab.active { color: var(--accent); }
+.tab:active { opacity: 0.6; }
+
+/* ---------- empty state ---------- */
+
+.empty {
+  padding: 22px 18px;
+  text-align: center;
+  color: var(--text-dim);
+  font-size: 14px;
+}
+.empty p { margin: 0 0 10px; }
+.empty strong { color: var(--text); }
+.empty .btn { margin-top: 6px; }
+
+/* ---------- header ---------- */
+
+.page-head {
+  padding: 28px 0 20px;
+}
+
+.eyebrow {
+  margin: 0 0 6px;
+  font-size: 12px;
+  font-weight: 600;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+  color: var(--text-faint);
+}
+
+.page-head h1 {
+  margin: 0;
+  font-size: 44px;
+  line-height: 1.05;
+  letter-spacing: -0.02em;
+  font-weight: 650;
+  /* Tabular figures keep digits from shifting as numbers change */
+  font-variant-numeric: tabular-nums;
+}
+
+.sub {
+  margin: 8px 0 0;
+  color: var(--text-dim);
+  font-size: 14px;
+}
+
+.staleness {
+  margin: 10px 0 0;
+  font-size: 13px;
+  font-weight: 550;
+}
+.staleness.fresh { color: var(--text-faint); }
+.staleness.stale { color: var(--investments); }
+
+/* ---------- sections ---------- */
+
+.section { margin-top: 30px; }
+
+.section h2 {
+  margin: 0 0 4px;
+  font-size: 13px;
+  font-weight: 600;
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+  color: var(--text-faint);
+}
+
+.note {
+  margin: 0 0 14px;
+  font-size: 13px;
+  color: var(--text-dim);
+}
+
+/* ---------- KPI tiles ---------- */
+
+.tiles {
+  display: grid;
+  grid-template-columns: repeat(2, 1fr);
+  gap: 10px;
+}
+
+.tile {
+  background: var(--surface);
+  border: 1px solid var(--border);
+  border-radius: var(--radius);
+  padding: 13px 14px;
+}
+
+.tile .label {
+  font-size: 11.5px;
+  color: var(--text-faint);
+  letter-spacing: 0.03em;
+}
+
+.tile .value {
+  margin-top: 5px;
+  font-size: 20px;
+  font-weight: 620;
+  font-variant-numeric: tabular-nums;
+  letter-spacing: -0.01em;
+}
+
+.tile .meta {
+  margin-top: 3px;
+  font-size: 11.5px;
+  color: var(--text-dim);
+}
+
+.pos { color: var(--positive); }
+.neg { color: var(--negative); }
+
+/* ---------- alert ---------- */
+
+.alert {
+  margin-top: 16px;
+  padding: 13px 15px;
+  border-radius: var(--radius);
+  border: 1px solid var(--border);
+  background: var(--accent-soft);
+  font-size: 14px;
+}
+.alert strong { display: block; margin-bottom: 3px; }
+.alert.good { color: var(--text); }
+
+/* ---------- charts ---------- */
+
+.chart-wrap {
+  background: var(--surface);
+  border: 1px solid var(--border);
+  border-radius: var(--radius);
+  padding: 14px 12px 10px;
+}
+
+.chart-wrap svg { display: block; width: 100%; height: auto; }
+
+.axis-line  { stroke: var(--border); stroke-width: 1; }
+.grid-line  { stroke: var(--border); stroke-width: 1; stroke-dasharray: 2 4; }
+.axis-label { fill: var(--text-faint); font-size: 10px; }
+
+.series-line { fill: none; stroke: var(--accent); stroke-width: 2.5;
+               stroke-linejoin: round; stroke-linecap: round; }
+.series-area { fill: var(--accent); opacity: 0.09; }
+.series-dot  { fill: var(--surface); stroke: var(--accent); stroke-width: 2; }
+
+.legend {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 10px 16px;
+  margin-top: 12px;
+  font-size: 12px;
+  color: var(--text-dim);
+}
+.legend span { display: inline-flex; align-items: center; gap: 6px; }
+.swatch { width: 10px; height: 10px; border-radius: 3px; flex: none; }
+
+/* ---------- annotations ---------- */
+
+.annotations {
+  list-style: none;
+  margin: 12px 0 0;
+  padding: 0;
+  font-size: 13px;
+  color: var(--text-dim);
+}
+.annotations li { padding: 3px 0 3px 14px; position: relative; }
+.annotations li::before {
+  content: "";
+  position: absolute; left: 0; top: 10px;
+  width: 5px; height: 5px; border-radius: 50%;
+  background: var(--accent);
+}
+
+/* ---------- tables ---------- */
+
+table { border-collapse: collapse; width: 100%; font-variant-numeric: tabular-nums; }
+
+.breakdown {
+  background: var(--surface);
+  border: 1px solid var(--border);
+  border-radius: var(--radius);
+  overflow: hidden;
+  margin-top: 12px;
+  font-size: 14px;
+}
+.breakdown th {
+  text-align: left;
+  font-size: 11px;
+  letter-spacing: 0.04em;
+  text-transform: uppercase;
+  color: var(--text-faint);
+  font-weight: 600;
+  padding: 10px 14px;
+  border-bottom: 1px solid var(--border);
+}
+.breakdown td { padding: 10px 14px; border-bottom: 1px solid var(--border); }
+.breakdown tr:last-child td { border-bottom: none; }
+.breakdown .num { text-align: right; }
+.breakdown .total td { font-weight: 620; background: var(--bg); }
+
+.cat-dot {
+  display: inline-block;
+  width: 9px; height: 9px; border-radius: 3px;
+  margin-right: 8px;
+  vertical-align: baseline;
+}
+
+/* Horizontal scroll for the wide ledger, with the account column pinned */
+.table-scroll {
+  overflow-x: auto;
+  background: var(--surface);
+  border: 1px solid var(--border);
+  border-radius: var(--radius);
+  -webkit-overflow-scrolling: touch;
+}
+
+.ledger { font-size: 13px; min-width: 100%; }
+.ledger th, .ledger td { padding: 9px 12px; white-space: nowrap; border-bottom: 1px solid var(--border); }
+.ledger thead th {
+  font-size: 10.5px;
+  letter-spacing: 0.04em;
+  text-transform: uppercase;
+  color: var(--text-faint);
+  font-weight: 600;
+  text-align: right;
+  background: var(--surface);
+}
+.ledger .num { text-align: right; }
+
+.ledger .sticky {
+  position: sticky;
+  left: 0;
+  background: var(--surface);
+  text-align: left;
+  /* Hairline that reads as a seam while the rest scrolls underneath */
+  box-shadow: 1px 0 0 var(--border);
+  z-index: 1;
+}
+
+.ledger .cat-head td {
+  font-size: 10.5px;
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+  color: var(--text-faint);
+  font-weight: 600;
+  background: var(--bg);
+  padding-top: 11px;
+  padding-bottom: 5px;
+}
+.ledger .cat-head td.sticky { background: var(--bg); }
+
+.ledger .subtotal td { font-weight: 620; }
+.ledger .subtotal td.sticky { background: var(--surface); }
+
+.ledger .headline td { font-weight: 680; background: var(--accent-soft); }
+.ledger .headline td.sticky { background: var(--accent-soft); }
+
+.ledger .blank { color: var(--text-faint); }
+
+/* ---------- compensation ---------- */
+
+.comp {
+  background: var(--surface);
+  border: 1px solid var(--border);
+  border-radius: var(--radius);
+  overflow: hidden;
+  margin-top: 12px;
+}
+.comp-head { padding: 14px; border-bottom: 1px solid var(--border); }
+.comp-head .title { font-size: 17px; font-weight: 620; }
+.comp-head .meta { font-size: 13px; color: var(--text-dim); margin-top: 2px; }
+
+.comp-row {
+  display: flex;
+  justify-content: space-between;
+  gap: 12px;
+  padding: 10px 14px;
+  border-bottom: 1px solid var(--border);
+  font-size: 14px;
+}
+.comp-row:last-child { border-bottom: none; }
+.comp-row .k { color: var(--text-dim); }
+.comp-row .v { font-variant-numeric: tabular-nums; font-weight: 550; }
+.comp-row.indent .k { padding-left: 14px; color: var(--text-faint); font-size: 13px; }
+.comp-row.sum { background: var(--bg); font-weight: 620; }
+.comp-row.sum .k { color: var(--text); }
+
+/* ---------- buttons ---------- */
+
+.actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin-top: 4px;
+}
+
+.btn {
+  font: inherit;
+  font-size: 14px;
+  font-weight: 550;
+  color: var(--text);
+  background: var(--surface);
+  border: 1px solid var(--border);
+  border-radius: 999px;
+  padding: 9px 15px;
+  cursor: pointer;
+  /* Stops iOS from flashing grey on tap */
+  -webkit-tap-highlight-color: transparent;
+}
+.btn:active { transform: scale(0.97); }
+
+.btn.primary { background: var(--accent); border-color: var(--accent); color: #fff; }
+.btn.danger-text { color: var(--negative); }
+.btn.tiny { font-size: 12.5px; padding: 6px 11px; }
+.btn.inline { margin-top: 10px; }
+
+.icon-btn {
+  background: none;
+  border: none;
+  color: var(--text-dim);
+  font-size: 26px;
+  line-height: 1;
+  padding: 0 4px;
+  cursor: pointer;
+}
+
+/* ---------- period chips ---------- */
+
+.chips { display: flex; flex-wrap: wrap; gap: 7px; }
+
+.chip {
+  font: inherit;
+  font-size: 13px;
+  background: var(--surface);
+  color: var(--text-dim);
+  border: 1px solid var(--border);
+  border-radius: 999px;
+  padding: 6px 12px;
+  cursor: pointer;
+  -webkit-tap-highlight-color: transparent;
+}
+.chip:active { transform: scale(0.97); }
+
+/* ---------- bottom sheet ---------- */
+
+.sheet {
+  position: fixed;
+  inset: 0;
+  background: rgba(0, 0, 0, 0.45);
+  display: none;
+  align-items: flex-end;
+  justify-content: center;
+  z-index: 50;
+}
+.sheet.open { display: flex; }
+
+/* Freezes the page behind the sheet so only the sheet scrolls */
+body.sheet-open { overflow: hidden; }
+
+.sheet-panel {
+  background: var(--bg);
+  width: 100%;
+  max-width: 560px;
+  max-height: 92vh;
+  border-radius: 18px 18px 0 0;
+  display: flex;
+  flex-direction: column;
+  /* Keeps content clear of the home indicator on newer iPhones */
+  padding-bottom: env(safe-area-inset-bottom);
+}
+
+.sheet-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  padding: 16px var(--gutter) 12px;
+  border-bottom: 1px solid var(--border);
+  flex: none;
+}
+.sheet-head h3 { margin: 0; font-size: 17px; font-weight: 620; }
+
+.sheet-body {
+  overflow-y: auto;
+  padding: 16px var(--gutter) 24px;
+  -webkit-overflow-scrolling: touch;
+}
+
+.sheet-actions { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 14px; }
+
+/* ---------- forms ---------- */
+
+.form-group {
+  background: var(--surface);
+  border: 1px solid var(--border);
+  border-radius: var(--radius);
+  padding: 13px 14px;
+  margin-bottom: 14px;
+}
+
+.form-group-head {
+  font-size: 11px;
+  font-weight: 600;
+  letter-spacing: 0.05em;
+  text-transform: uppercase;
+  color: var(--text-faint);
+  margin-bottom: 10px;
+}
+
+.form-note {
+  font-size: 13px;
+  color: var(--text-dim);
+  margin: 0 0 12px;
+}
+
+.field { display: block; margin-bottom: 12px; }
+.field:last-child { margin-bottom: 0; }
+.field-label { display: block; font-size: 13px; color: var(--text-dim); margin-bottom: 5px; }
+.field-hint { display: block; font-size: 12px; color: var(--text-faint); margin-top: 4px; }
+
+.input {
+  font: inherit;
+  /* 16px minimum, or iOS zooms the page when the field is focused */
+  font-size: 16px;
+  width: 100%;
+  color: var(--text);
+  background: var(--bg);
+  border: 1px solid var(--border);
+  border-radius: 9px;
+  padding: 10px 12px;
+  -webkit-appearance: none;
+  appearance: none;
+}
+.input:focus { outline: 2px solid var(--accent); outline-offset: -1px; }
+.input:disabled { color: var(--text-faint); }
+
+select.input {
+  /* Restore the dropdown arrow that appearance:none removed */
+  background-image: linear-gradient(45deg, transparent 50%, var(--text-dim) 50%),
+                    linear-gradient(135deg, var(--text-dim) 50%, transparent 50%);
+  background-position: calc(100% - 17px) 50%, calc(100% - 12px) 50%;
+  background-size: 5px 5px, 5px 5px;
+  background-repeat: no-repeat;
+  padding-right: 34px;
+}
+
+/* One account, one amount */
+.money-row {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 6px 0;
+}
+.money-row label { flex: 1; font-size: 14px; min-width: 0; }
+.money-row .input { flex: none; width: 128px; text-align: right; font-variant-numeric: tabular-nums; }
+
+.list-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  padding: 9px 0;
+  border-bottom: 1px solid var(--border);
+  font-size: 14px;
+}
+.list-row:last-child { border-bottom: none; }
+.row-actions { display: flex; gap: 6px; flex: none; }
+.small { font-size: 12px; }
+
+/* A row that can expand to reveal an edit form beneath it */
+.list-row.stacked { display: block; }
+.list-row-main {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+}
+.edit-panel {
+  margin-top: 12px;
+  padding-top: 12px;
+  border-top: 1px dashed var(--border);
+}
+.edit-panel[hidden] { display: none; }
+.warn-text { color: var(--investments); }
+
+/* ---------- toast ---------- */
+
+.toast {
+  position: fixed;
+  left: 50%;
+  bottom: 26px;
+  transform: translate(-50%, 16px);
+  background: var(--text);
+  color: var(--bg);
+  font-size: 14px;
+  font-weight: 550;
+  padding: 11px 18px;
+  border-radius: 999px;
+  max-width: calc(100vw - 32px);
+  text-align: center;
+  opacity: 0;
+  pointer-events: none;
+  transition: opacity 0.18s ease, transform 0.18s ease;
+  z-index: 60;
+}
+.toast.show { opacity: 1; transform: translate(-50%, 0); }
+.toast.bad { background: var(--negative); color: #fff; }
+
+.alert.warn { background: var(--surface); border-left: 3px solid var(--investments); }
+
+/* ---------- footer ---------- */
+
+.page-foot {
+  margin-top: 36px;
+  padding-top: 18px;
+  border-top: 1px solid var(--border);
+  font-size: 12.5px;
+  color: var(--text-dim);
+}
+.page-foot p { margin: 0 0 4px; }
+.muted { color: var(--text-faint); }
+
+/* ---------- wider screens ---------- */
+
+@media (min-width: 620px) {
+  .tiles { grid-template-columns: repeat(4, 1fr); }
+  .page-head h1 { font-size: 54px; }
+}
