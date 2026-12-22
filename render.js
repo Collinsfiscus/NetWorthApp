@@ -22,6 +22,22 @@ function money(cents) {
   return sign + '$' + Math.abs(dollars).toLocaleString('en-US');
 }
 
+/*
+ * Money that needs its cents: an hourly rate.
+ *
+ * Balances are rounded to whole dollars because nobody reads the cents on a
+ * $70,000 total, but $24.50 an hour rounded to $25 is simply the wrong rate.
+ * Whole amounts still print clean, as "$25/hr" not "$25.00/hr".
+ */
+function moneyExact(cents) {
+  if (cents === null || cents === undefined) return DASH;
+  const sign = cents < 0 ? '-' : '';
+  const abs = Math.abs(cents);
+  const whole = Math.floor(abs / 100).toLocaleString('en-US');
+  const rem = abs % 100;
+  return sign + '$' + whole + (rem ? '.' + String(rem).padStart(2, '0') : '');
+}
+
 // Shorter form for chart axes, where space is tight: "$40k"
 function moneyAxis(cents) {
   const d = Math.round(cents / 100);
@@ -443,37 +459,63 @@ function renderLedger() {
 function renderComp() {
   const comp = Calc.currentCompensation();
   const el = document.getElementById('comp');
+  const history = Calc.compensationHistory();
 
   if (!comp) {
-    el.innerHTML = `<div class="empty">
-      <p><strong>No pay recorded yet.</strong></p>
-      <p>Adding your salary and 401(k) terms unlocks the income ratio and the
-      unclaimed-match check.</p>
-      <button class="btn primary" id="comp-cta">Add a pay record</button>
-    </div>`;
+    /*
+     * No record in force. That is different from having none at all -- a
+     * finished internship with nothing after it is a real state, and saying
+     * "no pay recorded" there would be wrong.
+     */
+    el.innerHTML = history.length ? `<div class="empty">
+        <p><strong>No current position.</strong></p>
+        <p>Every record you have has an end date. Add one for your current job, or reopen the
+        latest below if it hasn't actually ended.</p>
+        <button class="btn primary" id="comp-cta">Add a pay record</button>
+      </div>` : `<div class="empty">
+        <p><strong>No pay recorded yet.</strong></p>
+        <p>Adding your salary and 401(k) terms unlocks the income ratio and the
+        unclaimed-match check.</p>
+        <button class="btn primary" id="comp-cta">Add a pay record</button>
+      </div>`;
     document.getElementById('comp-cta').onclick = () => UI.openCompensation();
+    renderCompHistory();
     return;
   }
 
   const row = (k, v, cls = '') =>
     `<div class="comp-row ${cls}"><span class="k">${k}</span><span class="v">${v}</span></div>`;
 
-  const effective = Calc.parseDate(comp.effectiveDate)
+  const since = Calc.parseDate(comp.effectiveDate)
     .toLocaleDateString('en-US', { month: 'short', year: 'numeric' });
+
+  const annual = Calc.annualSalary(comp);
+  const hourly = comp.payType === 'hourly';
+
+  // An hourly record shows the rate it was entered as, then the yearly figure
+  // the percentages below are actually worked out from.
+  const payRows = hourly
+    ? row('Hourly rate', `${moneyExact(comp.hourlyRate)} \u00d7 ${comp.hoursPerWeek} hrs/wk`) +
+      row('Annualised', money(annual), 'sum')
+    : row('Base salary', money(annual));
+
+  const retirementRows = Calc.totalEmployerRetirement(comp) > 0 || comp.employeeContribPct > 0
+    ? row('Your 401(k) contribution', `${money(Calc.employeeContribution(comp))} (${pct(comp.employeeContribPct, 0)})`) +
+      row(`Employer automatic (${pct(comp.employerAutoPct, 0)})`, money(Calc.employerAuto(comp)), 'indent') +
+      row(`Employer match (up to ${pct(comp.employerMatchCapPct, 0)})`, money(Calc.employerMatch(comp)), 'indent') +
+      row('Total employer retirement', money(Calc.totalEmployerRetirement(comp)))
+    : '';
 
   el.innerHTML = `
     <div class="comp-head">
       <div>
-        <div class="title">${escapeHtml(comp.jobTitle)}</div>
-        <div class="meta">${escapeHtml(comp.company)} \u00b7 ${escapeHtml(comp.employmentType)} \u00b7 since ${effective}</div>
+        <div class="title">${escapeHtml(comp.jobTitle || comp.company)}</div>
+        <div class="meta">${escapeHtml(comp.company)} \u00b7 ${escapeHtml(comp.employmentType)} \u00b7 since ${since}</div>
       </div>
       <button class="btn tiny" data-editcomp="${comp.id}">Edit</button>
     </div>
-    ${row('Base salary', money(comp.baseSalary))}
-    ${row('Your 401(k) contribution', `${money(Calc.employeeContribution(comp))} (${pct(comp.employeeContribPct, 0)})`)}
-    ${row(`Employer automatic (${pct(comp.employerAutoPct, 0)})`, money(Calc.employerAuto(comp)), 'indent')}
-    ${row(`Employer match (up to ${pct(comp.employerMatchCapPct, 0)})`, money(Calc.employerMatch(comp)), 'indent')}
-    ${row('Total employer retirement', money(Calc.totalEmployerRetirement(comp)))}
+    ${payRows}
+    ${retirementRows}
     ${row('Base annual compensation', money(Calc.baseAnnualComp(comp)), 'sum')}
     ${row('Bonuses, trailing 12 months', money(Calc.bonusesInLast12Months()))}
     ${row('Trailing 12-month income', money(Calc.trailing12MonthIncome()), 'sum')}
@@ -486,31 +528,43 @@ function renderComp() {
 }
 
 /*
- * Every pay record, newest first, each one tappable.
+ * Every record, newest first and tappable.
  *
- * This list exists because the summary above only ever shows the CURRENT
- * record -- without it there was no way to reach an old one to correct it.
+ * Shown from the first record rather than the second, because this is the
+ * only route to an internship or an old job -- the summary above only ever
+ * shows what is in force today, and may show nothing at all.
  */
 function renderCompHistory() {
   const el = document.getElementById('comp-history');
   if (!el) return;
 
-  const records = [...COMPENSATION]
-    .sort((a, b) => Calc.parseDate(b.effectiveDate) - Calc.parseDate(a.effectiveDate));
+  const records = Calc.compensationHistory();
+  if (!records.length) { el.innerHTML = ''; return; }
 
-  if (records.length < 2) { el.innerHTML = ''; return; }
+  const fmt = (iso) => Calc.parseDate(iso)
+    .toLocaleDateString('en-US', { month: 'short', year: 'numeric' });
 
   el.innerHTML = `
-    <h2 style="margin-top:22px">Pay history</h2>
+    <h2 style="margin-top:22px">All positions</h2>
+    <p class="note">Tap any one to edit it. Past roles stay here with their own figures.</p>
     <div class="form-group" style="margin-top:12px">
-      ${records.map((c) => `
-        <button class="list-row tappable" data-editcomp="${c.id}">
-          <div>
-            <div>${escapeHtml(c.jobTitle)} <span class="muted">\u00b7 ${escapeHtml(c.company)}</span></div>
-            <div class="muted small">${money(c.baseSalary)} from ${escapeHtml(c.effectiveDate)}</div>
-          </div>
-          <span class="chevron">\u203a</span>
-        </button>`).join('')}
+      ${records.map((c) => {
+        const current = Calc.isCurrentOn(c);
+        const span = `${fmt(c.effectiveDate)} \u2192 ${c.endDate ? fmt(c.endDate) : 'now'}`;
+        const pay = c.payType === 'hourly'
+          ? `${moneyExact(c.hourlyRate)}/hr`
+          : money(Calc.annualSalary(c));
+        return `
+          <button class="list-row tappable" data-editcomp="${c.id}">
+            <div>
+              <div>${escapeHtml(c.jobTitle || c.company)}
+                ${current ? '<span class="pill current">current</span>' : ''}</div>
+              <div class="muted small">${escapeHtml(c.company)} \u00b7 ${escapeHtml(c.employmentType)} \u00b7 ${pay}</div>
+              <div class="muted small">${escapeHtml(span)}</div>
+            </div>
+            <span class="chevron">\u203a</span>
+          </button>`;
+      }).join('')}
     </div>`;
 
   el.querySelectorAll('[data-editcomp]').forEach((b) => {

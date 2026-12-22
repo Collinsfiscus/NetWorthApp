@@ -80,6 +80,10 @@ const FIXTURE = {
       employerAutoPct: 0.03,      // 3,000
       employerMatchCapPct: 0.04,  // 4,000
       employerMatchRate: 1.0,     // dollar for dollar
+      payType: 'salary',
+      hourlyRate: 0,
+      hoursPerWeek: 0,
+      endDate: null,              // still the current job
       notes: '',
     },
   ],

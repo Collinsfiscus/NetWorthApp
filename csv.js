@@ -27,6 +27,7 @@ const CSV = (() => {
     'company', 'job_title', 'employment_type', 'base_salary',
     'employee_contrib_pct', 'employer_auto_pct', 'employer_match_cap_pct', 'employer_match_rate',
     'schema_version', 'kind',
+    'pay_type', 'hourly_rate', 'hours_per_week', 'end_date',
   ];
 
   /* ---------------- writing ---------------- */
@@ -90,6 +91,10 @@ const CSV = (() => {
         employer_auto_pct: c.employerAutoPct,
         employer_match_cap_pct: c.employerMatchCapPct,
         employer_match_rate: c.employerMatchRate,
+        pay_type: c.payType,
+        hourly_rate: (c.hourlyRate / 100).toFixed(2),
+        hours_per_week: c.hoursPerWeek,
+        end_date: c.endDate || '',
         notes: c.notes,
       })));
 
@@ -237,6 +242,12 @@ const CSV = (() => {
             employerAutoPct: toNum(get(r, 'employer_auto_pct')),
             employerMatchCapPct: toNum(get(r, 'employer_match_cap_pct')),
             employerMatchRate: toNum(get(r, 'employer_match_rate'), 1),
+            // Added in schema 6; absent in older files, where every record
+            // was salaried and open-ended.
+            payType: get(r, 'pay_type') === 'hourly' ? 'hourly' : 'salary',
+            hourlyRate: toCents(get(r, 'hourly_rate')) || 0,
+            hoursPerWeek: toNum(get(r, 'hours_per_week')),
+            endDate: get(r, 'end_date') || null,
             notes: get(r, 'notes'),
           });
           break;

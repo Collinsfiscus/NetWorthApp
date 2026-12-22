@@ -182,6 +182,108 @@ check('no comp record before the start date',
 check('no base comp without a record', Calc.baseAnnualComp(null), null);
 check('no match without a record',     Calc.employerMatch(null), null);
 
+/* ---------- formatting an hourly rate ---------- */
+
+// Rounding $24.50 to $25 would be the wrong rate, so rates keep their cents
+check('an hourly rate keeps its cents', moneyExact($(24.5)), '$24.50');
+check('a whole rate stays clean',       moneyExact($(25)), '$25');
+check('cents below ten are padded',     moneyExact($(24.05)), '$24.05');
+check('thousands are still grouped',    moneyExact($(1234.5)), '$1,234.50');
+check('negatives keep their sign',      moneyExact($(-24.5)), '-$24.50');
+
+/* ---------- hourly pay ---------- */
+
+/*
+ * $50/hr at 40 hrs/wk is $104,000 a year at 52 weeks. Every percentage below
+ * must work off that figure, exactly as it would off a salary.
+ */
+Store.addCompensation({
+  effectiveDate: '2025-02-01', endDate: null,
+  company: 'Hourly Co', jobTitle: 'Contractor', employmentType: 'Contract',
+  payType: 'hourly', hourlyRate: $(50), hoursPerWeek: 40, baseSalary: 0,
+  employeeContribPct: 0.05, employerAutoPct: 0.02,
+  employerMatchCapPct: 0.04, employerMatchRate: 0.5, notes: '',
+});
+
+const hourlyComp = Calc.currentCompensation(new Date('2025-06-01T12:00:00'));
+check('the hourly record is the one in force', hourlyComp.company, 'Hourly Co');
+check('hourly annualises at 52 weeks', Calc.annualSalary(hourlyComp), $(104000));
+check('employer auto works off annualised pay',
+  Calc.employerAuto(hourlyComp), $(2080));            // 104,000 x 2%
+check('employer match works off annualised pay',
+  Calc.employerMatch(hourlyComp), $(2080));           // 104,000 x 4% x 0.5
+check('unclaimed match works off annualised pay',
+  Calc.unclaimedMatch(hourlyComp), 0);                // contributing 5% > 4% cap
+check('base annual comp for an hourly job',
+  Calc.baseAnnualComp(hourlyComp), $(108160));        // 104,000 + 2,080 + 2,080
+
+// A salaried record still reads its salary, not an hourly rate of zero
+check('a salaried record is unaffected',
+  Calc.annualSalary(FIXTURE.compensation[0]), $(100000));
+
+// Hours left blank must not produce NaN
+Store.updateCompensation(hourlyComp.id, { hoursPerWeek: 0 });
+check('no hours recorded gives zero, not NaN',
+  Calc.annualSalary(Calc.currentCompensation(new Date('2025-06-01T12:00:00'))), 0);
+reload();
+
+/* ---------- past positions ---------- */
+
+/*
+ * An internship that ended. It must stay in the history with its own
+ * figures, but stop being treated as current pay.
+ */
+Store.addCompensation({
+  effectiveDate: '2023-06-01', endDate: '2023-08-31',
+  company: 'Intern Inc', jobTitle: 'Intern', employmentType: 'Internship',
+  payType: 'hourly', hourlyRate: $(20), hoursPerWeek: 40, baseSalary: 0,
+  employeeContribPct: 0, employerAutoPct: 0,
+  employerMatchCapPct: 0, employerMatchRate: 0, notes: '',
+});
+const intern = COMPENSATION.find((c) => c.company === 'Intern Inc');
+
+check('current during the internship',
+  Calc.isCurrentOn(intern, new Date('2023-07-01T12:00:00')), true);
+check('current on its last day',
+  Calc.isCurrentOn(intern, new Date('2023-08-31T12:00:00')), true);
+check('not current the day after it ended',
+  Calc.isCurrentOn(intern, new Date('2023-09-01T12:00:00')), false);
+check('not current before it started',
+  Calc.isCurrentOn(intern, new Date('2023-05-31T12:00:00')), false);
+
+/*
+ * Whole days, not instants. Late on the last day the job is still current;
+ * comparing a calendar date against a timestamp would end it at midnight.
+ */
+check('still current late on the final day',
+  Calc.isCurrentOn(intern, new Date('2023-08-31T23:30:00')), true);
+check('still current early on the first day',
+  Calc.isCurrentOn(intern, new Date('2023-06-01T00:05:00')), true);
+
+// Acme starts 2024-06-01, so look after that
+check('an ended record is not picked as current pay',
+  Calc.currentCompensation(new Date('2024-07-01T12:00:00')).company, 'Acme');
+check('between the internship ending and Acme starting, nothing is in force',
+  Calc.currentCompensation(new Date('2024-01-01T12:00:00')), null);
+check('but it is the one in force while it ran',
+  Calc.currentCompensation(new Date('2023-07-01T12:00:00')).company, 'Intern Inc');
+check('and it stays in the history',
+  Calc.compensationHistory().length, 2);
+check('history is newest first',
+  Calc.compensationHistory()[0].company, 'Acme');
+reload();
+
+/*
+ * Every record ended: genuinely between jobs. The app must say so rather
+ * than showing stale pay as though it were current.
+ */
+Store.updateCompensation(FIXTURE.compensation[0].id, { endDate: '2024-12-31' });
+check('no record in force means no current pay',
+  Calc.currentCompensation(new Date('2026-01-01T12:00:00')), null);
+check('and employer figures are null, not zero',
+  Calc.totalEmployerRetirement(Calc.currentCompensation(new Date('2026-01-01T12:00:00'))), null);
+reload();
+
 /* ---------- income actually received ---------- */
 
 // As of Dec 2024, the March 2024 bonus is inside the trailing year

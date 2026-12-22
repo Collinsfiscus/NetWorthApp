@@ -30,6 +30,9 @@ const Calc = (() => {
     return new Date(y, m - 1, d);
   }
 
+  // Midnight on the same calendar day, for comparing dates without times.
+  const dayStart = (d) => new Date(d.getFullYear(), d.getMonth(), d.getDate());
+
   const categoryKind = (categoryId) =>
     CATEGORIES.find((c) => c.id === categoryId)?.kind;
 
@@ -147,19 +150,77 @@ const Calc = (() => {
 
   /* ---------- compensation ---------- */
 
-  // The compensation record in force on a given date (latest one at or before).
+  /*
+   * Weeks used to annualise hourly pay.
+   *
+   * 52 flat, not 52.18. Hourly jobs are paid for hours actually worked, so a
+   * more precise number of weeks would be false precision on top of an
+   * estimated hours-per-week figure.
+   */
+  const WEEKS_PER_YEAR = 52;
+
+  /*
+   * What a record is worth over a year, however it is paid.
+   *
+   * Everything downstream -- the match, the unclaimed match, base comp, the
+   * income ratio -- is a percentage of annual pay, so they all go through
+   * here rather than reading baseSalary directly. An hourly record has no
+   * baseSalary to read.
+   */
+  function annualSalary(comp) {
+    if (!comp) return null;
+    if (comp.payType === 'hourly') {
+      return Math.round(comp.hourlyRate * (comp.hoursPerWeek || 0) * WEEKS_PER_YEAR);
+    }
+    return comp.baseSalary;
+  }
+
+  /*
+   * Whether a record is still in force on a date.
+   *
+   * An ended record (an internship, a job left) stays in the history and
+   * keeps its figures, but stops being "what I earn now". A null endDate
+   * means current, which is the normal case.
+   */
+  function isCurrentOn(comp, onDate = new Date()) {
+    /*
+     * Compare whole days, not instants.
+     *
+     * parseDate turns '2023-08-31' into local midnight, but leaves a real
+     * Date (such as `new Date()`, carrying the current time) alone. Compared
+     * directly, a job whose last day is today looks already ended from one
+     * second past midnight onwards.
+     */
+    const target = dayStart(parseDate(onDate));
+    if (dayStart(parseDate(comp.effectiveDate)) > target) return false;
+    if (!comp.endDate) return true;
+    return dayStart(parseDate(comp.endDate)) >= target;
+  }
+
+  /*
+   * The compensation record in force on a given date.
+   *
+   * Returns null when nothing is in force -- between an internship ending and
+   * a job starting, that is the honest answer, and the Career tab says so
+   * rather than quietly showing stale pay as though it were current.
+   */
   function currentCompensation(onDate = new Date()) {
-    const target = parseDate(onDate);
     const eligible = COMPENSATION
-      .filter((c) => parseDate(c.effectiveDate) <= target)
+      .filter((c) => isCurrentOn(c, onDate))
       .sort((a, b) => parseDate(a.effectiveDate) - parseDate(b.effectiveDate));
     return eligible[eligible.length - 1] ?? null;
+  }
+
+  // Every record, newest first, for the history list.
+  function compensationHistory() {
+    return [...COMPENSATION]
+      .sort((a, b) => parseDate(b.effectiveDate) - parseDate(a.effectiveDate));
   }
 
   // Non-elective employer money: paid regardless of what you contribute.
   function employerAuto(comp) {
     if (!comp) return null;
-    return Math.round(comp.baseSalary * comp.employerAutoPct);
+    return Math.round(annualSalary(comp) * comp.employerAutoPct);
   }
 
   /*
@@ -169,7 +230,7 @@ const Calc = (() => {
   function employerMatch(comp) {
     if (!comp) return null;
     const matchedPct = Math.min(comp.employeeContribPct, comp.employerMatchCapPct);
-    return Math.round(comp.baseSalary * matchedPct * comp.employerMatchRate);
+    return Math.round(annualSalary(comp) * matchedPct * comp.employerMatchRate);
   }
 
   function totalEmployerRetirement(comp) {
@@ -185,19 +246,19 @@ const Calc = (() => {
   function unclaimedMatch(comp) {
     if (!comp) return null;
     const missedPct = Math.max(0, comp.employerMatchCapPct - comp.employeeContribPct);
-    return Math.round(comp.baseSalary * missedPct * comp.employerMatchRate);
+    return Math.round(annualSalary(comp) * missedPct * comp.employerMatchRate);
   }
 
   // What you can count on: salary plus employer retirement money. No bonuses.
   function baseAnnualComp(comp) {
     if (!comp) return null;
-    return comp.baseSalary + totalEmployerRetirement(comp);
+    return annualSalary(comp) + totalEmployerRetirement(comp);
   }
 
   // Your own 401(k) contribution, for contribution-limit tracking later.
   function employeeContribution(comp) {
     if (!comp) return null;
-    return Math.round(comp.baseSalary * comp.employeeContribPct);
+    return Math.round(annualSalary(comp) * comp.employeeContribPct);
   }
 
   /* ---------- income actually received ---------- */
@@ -226,8 +287,15 @@ const Calc = (() => {
    */
   function trailing12MonthIncome(asOf = new Date()) {
     const comp = currentCompensation(asOf);
-    if (!comp) return null;
-    return baseAnnualComp(comp) + bonusesInLast12Months(asOf);
+    const bonuses = bonusesInLast12Months(asOf);
+
+    /*
+     * Between jobs there is no salary to annualise, but bonuses already
+     * received are still income. Only when there is neither is the answer
+     * genuinely unknown.
+     */
+    if (!comp) return bonuses > 0 ? bonuses : null;
+    return baseAnnualComp(comp) + bonuses;
   }
 
   function netWorthToIncomeRatio(periodId, asOf = new Date()) {
@@ -250,7 +318,8 @@ const Calc = (() => {
     previousPeriod, latestPeriod,
     categoryTotal, totalAssets, totalLiabilities, netWorth, liquidAssets,
     periodChange, periodChangePct, debtToAssetRatio, categoryBreakdown,
-    currentCompensation, employerAuto, employerMatch, totalEmployerRetirement,
+    currentCompensation, compensationHistory, annualSalary, isCurrentOn,
+    employerAuto, employerMatch, totalEmployerRetirement,
     unclaimedMatch, baseAnnualComp, employeeContribution,
     bonusesInLast12Months, trailing12MonthIncome, netWorthToIncomeRatio,
     allIncomeEvents,

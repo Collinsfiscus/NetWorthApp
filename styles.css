@@ -816,3 +816,57 @@ body.sheet-open .fab { display: none; }
 }
 
 
+
+
+/* ---------- salary / hourly toggle ---------- */
+
+.seg {
+  display: flex;
+  gap: 4px;
+  padding: 3px;
+  border-radius: 10px;
+  background: var(--bg);
+  border: 1px solid var(--border);
+}
+.seg-btn {
+  flex: 1;
+  padding: 9px 10px;
+  border: none;
+  border-radius: 7px;
+  background: none;
+  color: var(--text-muted);
+  font: inherit;
+  font-size: 14px;
+  cursor: pointer;
+  -webkit-tap-highlight-color: transparent;
+}
+.seg-btn.active {
+  background: var(--surface);
+  color: var(--text);
+  font-weight: 600;
+  box-shadow: 0 1px 3px rgba(0, 0, 0, 0.18);
+}
+
+/* The switch and its hint, shared with the current-position toggle */
+.switch-row {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 12px;
+  cursor: pointer;
+}
+.switch-row > span:first-child { flex: 1; font-size: 14px; }
+.switch-row .field-hint { display: block; margin-top: 3px; }
+.switch-row input[type="checkbox"] {
+  flex: none;
+  width: 22px;
+  height: 22px;
+  margin-top: 2px;
+  accent-color: var(--accent);
+}
+
+/* Marks the position in force today, in a list that is mostly past ones */
+.pill.current {
+  border-color: var(--accent);
+  color: var(--accent);
+}

@@ -25,12 +25,15 @@ const D = (dollars) => Math.round(dollars * 100);
  * 4 added per-account contributions and benchmark price series; 5 removed
  * both again -- without years of quarterly history a rate of return says
  * nothing, and the extra box per account was not earning its keep.
+ * 6 added hourly pay (payType, hourlyRate, hoursPerWeek) and endDate, so
+ * internships and past part-time roles can be recorded alongside salaried
+ * ones.
  *
  * Older files still import cleanly. Rows the app no longer uses are skipped
  * rather than rejected, so a version 4 backup loses only the figures that
  * nothing reads any more.
  */
-const SCHEMA_VERSION = 5;
+const SCHEMA_VERSION = 6;
 
 const SEED = {
   schemaVersion: SCHEMA_VERSION,

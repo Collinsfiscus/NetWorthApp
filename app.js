@@ -82,10 +82,30 @@ const App = (() => {
    */
   function registerServiceWorker() {
     if (!('serviceWorker' in navigator)) return;
+    // No service worker under file://, and none needed
     if (location.protocol === 'file:') return;
-    navigator.serviceWorker.register('sw.js').catch((e) =>
-      console.warn('Offline support unavailable.', e));
+
+    /*
+     * updateViaCache: 'none' stops the browser serving sw.js from its own
+     * HTTP cache, which it will otherwise do for up to 24 hours -- long
+     * enough that an update can look like it simply didn't happen.
+     */
+    navigator.serviceWorker.register('sw.js', { updateViaCache: 'none' })
+      .then((reg) => {
+        // Tell the user when a new version has downloaded and is ready
+        reg.addEventListener('updatefound', () => {
+          const incoming = reg.installing;
+          if (!incoming) return;
+          incoming.addEventListener('statechange', () => {
+            if (incoming.state === 'installed' && navigator.serviceWorker.controller) {
+              UI.toast('Update ready \u2014 close and reopen the app.');
+            }
+          });
+        });
+      })
+      .catch((err) => console.warn('Service worker did not register:', err));
   }
+
 
   function start() {
     Store.load();

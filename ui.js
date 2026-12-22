@@ -445,10 +445,36 @@ const UI = (() => {
   function openCompensation(editId = null) {
     const editing = editId ? COMPENSATION.find((c) => c.id === editId) : null;
     const base = editing || Calc.currentCompensation() || {
-      company: '', jobTitle: '', employmentType: 'Full-Time', baseSalary: 0,
+      company: '', jobTitle: '', employmentType: 'Full-time', baseSalary: 0,
+      payType: 'salary', hourlyRate: 0, hoursPerWeek: 0, endDate: null,
       employeeContribPct: 0, employerAutoPct: 0, employerMatchCapPct: 0, employerMatchRate: 1,
       notes: '',
     };
+
+    const hourly = base.payType === 'hourly';
+
+    /*
+     * A new record starts as current. When adding, prefill from the record in
+     * force -- but never carry its end date across, or a new job would start
+     * already finished.
+     */
+    const endDate = editing ? (editing.endDate || '') : '';
+
+    /*
+     * Whether this job has a retirement plan at all.
+     *
+     * Adding a record prefills from the current one, which is right for a
+     * raise but a trap for an internship: without this, a summer job would
+     * silently inherit an 8% contribution and a 4% match it never had, and
+     * report employer money that was never paid.
+     */
+    const hasPlan = editing
+      ? (base.employerAutoPct > 0 || base.employerMatchCapPct > 0 || base.employeeContribPct > 0)
+      : true;
+
+    const TYPES = ['Full-time', 'Part-time', 'Internship', 'Contract', 'Seasonal', 'Self-employed'];
+    const typeOptions = TYPES.map((t) =>
+      `<option value="${t}" ${t === base.employmentType ? 'selected' : ''}>${t}</option>`).join('');
 
     const body = `
       ${editing
@@ -456,15 +482,59 @@ const UI = (() => {
         : '<p class="form-note">A raise, promotion or job change adds a <strong>new</strong> record rather than editing the old one, so the history stays intact. Prefilled from your current record.</p>'}
 
       <div class="form-group">
-        ${field('Effective date', `<input class="input" id="c_date" type="date" value="${editing ? escapeHtml(editing.effectiveDate) : todayISO()}">`)}
+        ${field('As of date', `<input class="input" id="c_date" type="date" value="${editing ? escapeHtml(editing.effectiveDate) : todayISO()}">`,
+          'When this pay started \u2014 a new job, a raise, or a change to your 401(k).')}
         ${field('Company', `<input class="input" id="c_company" value="${escapeHtml(base.company)}">`)}
         ${field('Job title', `<input class="input" id="c_title" value="${escapeHtml(base.jobTitle)}">`)}
-        ${field('Employment type', `<input class="input" id="c_type" value="${escapeHtml(base.employmentType)}">`)}
-        ${field('Base salary', moneyInput('c_salary', moneyInputValue(base.baseSalary)))}
+        ${field('Employment type', `<select class="input" id="c_type">${typeOptions}</select>`)}
+      </div>
+
+      <div class="form-group">
+        <div class="form-group-head">Is this your job right now?</div>
+        <label class="switch-row">
+          <span>
+            <strong>Current position</strong>
+            <span class="field-hint">Turn this off for a job you have left, an internship, or any
+            past role. It stays in your history either way.</span>
+          </span>
+          <input type="checkbox" id="c_current" ${endDate ? '' : 'checked'}>
+        </label>
+        <div id="c_end_wrap" ${endDate ? '' : 'hidden'} style="margin-top:12px">
+          ${field('Ended on', `<input class="input" id="c_end" type="date" value="${escapeHtml(endDate)}">`,
+            'The last day this pay applied.')}
+        </div>
+      </div>
+
+      <div class="form-group">
+        <div class="form-group-head">How you are paid</div>
+        <div class="seg" role="group">
+          <button type="button" class="seg-btn ${hourly ? '' : 'active'}" data-pay="salary">Salary</button>
+          <button type="button" class="seg-btn ${hourly ? 'active' : ''}" data-pay="hourly">Hourly</button>
+        </div>
+
+        <div id="pay_salary" ${hourly ? 'hidden' : ''} style="margin-top:12px">
+          ${field('Annual salary', moneyInput('c_salary', moneyInputValue(base.baseSalary)))}
+        </div>
+
+        <div id="pay_hourly" ${hourly ? '' : 'hidden'} style="margin-top:12px">
+          ${field('Hourly rate', moneyInput('c_hourly', moneyInputValue(base.hourlyRate)))}
+          ${field('Hours per week', `<input class="input" id="c_hours" type="text" inputmode="decimal" value="${base.hoursPerWeek || ''}" placeholder="40">`,
+            'Used to work out a yearly figure, at 52 weeks.')}
+          <p class="form-note" id="c_annualised" style="margin-top:8px"></p>
+        </div>
       </div>
 
       <div class="form-group">
         <div class="form-group-head">401(k)</div>
+        <label class="switch-row">
+          <span>
+            <strong>This job has a retirement plan</strong>
+            <span class="field-hint">Turn it off for an internship or any job without one, and
+            these are all recorded as zero.</span>
+          </span>
+          <input type="checkbox" id="c_hasplan" ${hasPlan ? 'checked' : ''}>
+        </label>
+        <div id="plan_fields" ${hasPlan ? '' : 'hidden'} style="margin-top:12px">
         ${field('Your contribution %', `<input class="input" id="c_emp" type="text" inputmode="decimal" value="${pctInputValue(base.employeeContribPct)}">`)}
         ${field('Employer automatic %', `<input class="input" id="c_auto" type="text" inputmode="decimal" value="${pctInputValue(base.employerAutoPct)}">`,
           'Paid regardless of what you contribute.')}
@@ -472,6 +542,7 @@ const UI = (() => {
           'They match your money up to this share of salary.')}
         ${field('Match rate', `<input class="input" id="c_rate" type="text" inputmode="decimal" value="${base.employerMatchRate}">`,
           '1 = dollar-for-dollar. 0.5 = fifty cents on the dollar.')}
+        </div>
       </div>
 
       <div class="form-group">
@@ -492,19 +563,39 @@ const UI = (() => {
         document.getElementById('save-comp').onclick = () => {
           const date = document.getElementById('c_date').value;
           const company = document.getElementById('c_company').value.trim();
-          if (!date)    { toast('Pick an effective date.', 'bad'); return; }
+          const isCurrent = document.getElementById('c_current').checked;
+          const ended = isCurrent ? null : (document.getElementById('c_end').value || null);
+          const payType = document.querySelector('.seg-btn.active').dataset.pay;
+          const plan = document.getElementById('c_hasplan').checked;
+
+          if (!date)    { toast('Pick an as-of date.', 'bad'); return; }
           if (!company) { toast('Enter a company.', 'bad'); return; }
+          if (!isCurrent && !ended) { toast('Pick the date this position ended.', 'bad'); return; }
+          // An end before the start would silently make the record never apply
+          if (ended && ended < date) { toast('The end date is before the start date.', 'bad'); return; }
 
           const record = {
             effectiveDate: date,
+            endDate: ended,
             company,
             jobTitle: document.getElementById('c_title').value.trim(),
-            employmentType: document.getElementById('c_type').value.trim(),
-            baseSalary: parseMoney(document.getElementById('c_salary').value) ?? 0,
-            employeeContribPct: parsePercent(document.getElementById('c_emp').value),
-            employerAutoPct: parsePercent(document.getElementById('c_auto').value),
-            employerMatchCapPct: parsePercent(document.getElementById('c_cap').value),
-            employerMatchRate: parseFloat(document.getElementById('c_rate').value) || 0,
+            employmentType: document.getElementById('c_type').value,
+            payType,
+            /*
+             * Only the field for the chosen pay type is kept. Storing both
+             * would leave a stale salary sitting behind an hourly record,
+             * ready to confuse anyone reading the data later.
+             */
+            hourlyRate: payType === 'hourly'
+              ? (parseMoney(document.getElementById('c_hourly').value) ?? 0) : 0,
+            hoursPerWeek: payType === 'hourly'
+              ? (parseFloat(document.getElementById('c_hours').value) || 0) : 0,
+            baseSalary: payType === 'salary'
+              ? (parseMoney(document.getElementById('c_salary').value) ?? 0) : 0,
+            employeeContribPct:  plan ? parsePercent(document.getElementById('c_emp').value) : 0,
+            employerAutoPct:     plan ? parsePercent(document.getElementById('c_auto').value) : 0,
+            employerMatchCapPct: plan ? parsePercent(document.getElementById('c_cap').value) : 0,
+            employerMatchRate:   plan ? (parseFloat(document.getElementById('c_rate').value) || 0) : 0,
             notes: document.getElementById('c_notes').value.trim(),
           };
 
@@ -515,6 +606,41 @@ const UI = (() => {
           App.refresh();
           toast(editing ? 'Pay record updated.' : 'Pay record added.');
         };
+
+        // Retirement-plan switch reveals or hides the 401(k) fields
+        document.getElementById('c_hasplan').onchange = (e) => {
+          document.getElementById('plan_fields').hidden = !e.target.checked;
+        };
+
+        // Current-position switch reveals or hides the end date
+        document.getElementById('c_current').onchange = (e) => {
+          document.getElementById('c_end_wrap').hidden = e.target.checked;
+        };
+
+        // Salary / hourly segmented control
+        const showAnnualised = () => {
+          const rate = parseMoney(document.getElementById('c_hourly').value) ?? 0;
+          const hours = parseFloat(document.getElementById('c_hours').value) || 0;
+          const note = document.getElementById('c_annualised');
+          note.innerHTML = (rate && hours)
+            ? `${moneyExact(rate)} \u00d7 ${hours} hrs/wk works out to
+               <strong>${money(Math.round(rate * hours * 52))}</strong> a year.`
+            : '';
+        };
+
+        document.querySelectorAll('.seg-btn').forEach((b) => {
+          b.onclick = () => {
+            document.querySelectorAll('.seg-btn').forEach((x) => x.classList.remove('active'));
+            b.classList.add('active');
+            const isHourly = b.dataset.pay === 'hourly';
+            document.getElementById('pay_salary').hidden = isHourly;
+            document.getElementById('pay_hourly').hidden = !isHourly;
+            showAnnualised();
+          };
+        });
+        document.getElementById('c_hourly').oninput = showAnnualised;
+        document.getElementById('c_hours').oninput = showAnnualised;
+        showAnnualised();
 
         const del = document.getElementById('delete-comp');
         if (del) del.onclick = () => {

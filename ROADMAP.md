@@ -44,6 +44,17 @@ a second number per account every quarter. Recoverable from git at `e8210dc`.
 
 Worth revisiting only after several years of genuinely quarterly entries.
 
+## v6 — done
+
+- [x] Hourly pay as well as salaried, annualised at 52 weeks
+- [x] Employment type as a list: full-time, part-time, internship, contract,
+      seasonal, self-employed
+- [x] Start date plus "current position" switch or an end date, so internships
+      and past roles can be recorded
+- [x] A toggle for jobs with no retirement plan, so they stop inheriting one
+- [x] All positions listed on the Career tab, each one tappable
+- [x] Versioned assets, so an update can never load half-old files
+
 ## Free — derive entirely from data already entered
 
 **Liquid vs. illiquid net worth.** A vehicle can easily be 40%+ of total

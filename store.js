@@ -86,6 +86,17 @@ const Store = (() => {
     delete s.accountContributions;
     delete s.benchmarks;
     delete s.meta.perAccountContributions;
+
+    /*
+     * Added in schema 6. Records written before it are salaried and still
+     * running, which is exactly what these defaults say.
+     */
+    s.compensation.forEach((c) => {
+      c.payType      = c.payType      ?? 'salary';
+      c.hourlyRate   = c.hourlyRate   ?? 0;
+      c.hoursPerWeek = c.hoursPerWeek ?? 0;
+      c.endDate      = c.endDate      ?? null;
+    });
     s.accounts.forEach((a) => {
       a.isLiquid = a.isLiquid ?? false;
       a.archived = a.archived ?? false;   // added in schema 3

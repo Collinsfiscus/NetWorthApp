@@ -6,22 +6,33 @@
  * being stuck behind a stale cache; the cache is there for when you open the
  * app on a plane or in a basement.
  *
- * Bump CACHE_NAME whenever the file list changes, so old caches get cleared.
+ * THE VERSION QUERY STRING MATTERS. Without it, network-first caches each
+ * file independently: on a flaky phone connection you can get a new
+ * index.html and a cached old render.js, which throws and leaves the page
+ * broken. Because index.html asks for 'render.js?v=6', an old cached entry
+ * for 'render.js?v=5' can never answer it. You get all-new or all-old, never
+ * a mixture of the two.
+ *
+ * On release, bump APP_VERSION here AND the ?v= on every tag in index.html.
+ * They must match.
  */
 
-const CACHE_NAME = 'networth-v1';
+const APP_VERSION = '6';
+const CACHE_NAME = `networth-v${APP_VERSION}`;
+
+const v = (file) => `${file}?v=${APP_VERSION}`;
 
 const FILES = [
   './',
   'index.html',
-  'styles.css',
-  'seed.js',
-  'store.js',
-  'calc.js',
-  'csv.js',
-  'render.js',
-  'ui.js',
-  'app.js',
+  v('styles.css'),
+  v('seed.js'),
+  v('store.js'),
+  v('calc.js'),
+  v('csv.js'),
+  v('render.js'),
+  v('ui.js'),
+  v('app.js'),
   'manifest.json',
   'icon-192.png',
   'icon-512.png',

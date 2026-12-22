@@ -111,12 +111,28 @@ Quarterly entry should take under 5 minutes. Measure new features against that.
 - **Balance** — one amount for one Account in one Period. The core record.
   Balances are entered manually, never derived from transactions. **There are no
   transactions in this app.**
-- **CompensationRecord** — an effective-dated record of *predictable* pay.
-  Effective date, company, job title, employment type, base salary, and
-  retirement plan terms (below). A new record is created on any raise, promotion,
-  job change, or plan change. Current comp = the record with the latest effective
-  date at or before today. Records are never edited to reflect a change — a new
-  one is added, so history is preserved.
+- **CompensationRecord** — a dated record of *predictable* pay. Start date
+  (`effectiveDate`), optional `endDate`, company, job title, employment type,
+  pay, and retirement plan terms (below). A new record is created on any
+  raise, promotion, job change, or plan change. Records are never edited to
+  reflect a change — a new one is added, so history is preserved.
+  - Pay is either salaried or hourly, per `payType`. Hourly records store
+    `hourlyRate` + `hoursPerWeek`; salaried ones store `baseSalary`. Only the
+    field for the chosen type is kept; the other is zeroed on save so stale
+    values can't mislead. **Every formula goes through `Calc.annualSalary`**,
+    never `baseSalary` directly — an hourly record has no salary to read.
+  - `endDate` of `null` means current. An ended record (an internship, a job
+    left) keeps all its figures and stays in the history, but stops counting
+    as current pay. `Calc.currentCompensation` returns **null** when nothing
+    is in force — being between jobs is a real state, and showing stale pay as
+    current would be wrong.
+  - Date comparisons use `Calc.isCurrentOn`, which compares **whole days**.
+    `parseDate` leaves a real `Date` (carrying a time) alone but turns an ISO
+    string into local midnight, so a direct comparison ends a job at midnight
+    on its own last day.
+  - A job may have no retirement plan at all. The form has an explicit toggle
+    for this, because adding a record prefills from the current one and an
+    internship would otherwise silently inherit a match it never had.
   - Retirement plan terms, stored as three separate fields because they behave
     differently:
     - `employeeContribPct` — what the owner elects to contribute
@@ -204,6 +220,9 @@ works too, minus the service worker.
 - Calculation logic lives in `calc.js` and is the only place formulas appear.
   Never inline a formula in `render.js` or `ui.js`.
 - Every calculation has a unit test, including the edge cases.
+- Money is displayed with `money()` (whole dollars). Use `moneyExact()` only
+  where cents genuinely matter, such as an hourly rate — $24.50 rounded to
+  $25 is the wrong rate.
 - Dates are calendar dates. Always parse them with `Calc.parseDate`, never
   `new Date('2026-12-31')` — the latter is UTC midnight and renders a day
   earlier in any timezone behind Greenwich.
@@ -213,6 +232,25 @@ works too, minus the service worker.
 - Prefer adding to an existing file over creating a new one.
 - Explain changes in plain language — the owner is learning to code and reads
   every diff. Comment the non-obvious *why*, not the obvious *what*.
+
+## Releasing — the versioning step is not optional
+
+Every asset in `index.html` carries `?v=N`, and `sw.js` sets `APP_VERSION` to
+the same N. **Bump both together on any release that changes a JS or CSS
+file.**
+
+This is what stops a half-updated app. The service worker is network-first,
+which caches each file separately — on a flaky phone connection you can get a
+new `index.html` alongside a cached old `render.js`, which throws and leaves
+a tab blank. Because the new page asks for `render.js?v=7`, a cached
+`render.js?v=6` can never answer it: you get all-new or all-old, never a mix.
+
+`sw.js` is registered with `updateViaCache: 'none'`, or the browser serves its
+own cached copy of it for up to 24 hours and an update looks like it simply
+did not happen.
+
+Symptom of getting this wrong: a tab that renders blank or throws
+`X is not defined`, while the same build works locally.
 
 ## Removed deliberately — do not re-add without asking
 
