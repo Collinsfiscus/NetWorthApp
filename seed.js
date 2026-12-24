@@ -27,13 +27,13 @@ const D = (dollars) => Math.round(dollars * 100);
  * nothing, and the extra box per account was not earning its keep.
  * 6 added hourly pay (payType, hourlyRate, hoursPerWeek) and endDate, so
  * internships and past part-time roles can be recorded alongside salaried
- * ones.
+ * ones. 7 added an optional birth year, used only to label history by age.
  *
  * Older files still import cleanly. Rows the app no longer uses are skipped
  * rather than rejected, so a version 4 backup loses only the figures that
  * nothing reads any more.
  */
-const SCHEMA_VERSION = 6;
+const SCHEMA_VERSION = 7;
 
 const SEED = {
   schemaVersion: SCHEMA_VERSION,
@@ -118,5 +118,11 @@ const SEED = {
 
   meta: {
     lastExport: null,   // ISO date of the last CSV export; drives the backup nudge
+    /*
+     * Optional, and blank on a fresh install. Only ever used to show what age
+     * you were at a past milestone -- a year, not a full date of birth, since
+     * that is all the feature needs.
+     */
+    birthYear: null,
   },
 };

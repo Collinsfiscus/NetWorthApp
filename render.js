@@ -402,6 +402,121 @@ function renderLiquidity() {
     `${money(liquid)} is actually reachable.`;
 }
 
+
+/* ===================== milestones ===================== */
+
+function renderMilestones() {
+  const el = document.getElementById('milestones');
+  if (!el) return;
+
+  const reached = Calc.milestonesReached();
+  const next = Calc.nextMilestone();
+
+  if (!reached.length && !next) {
+    el.innerHTML = '<div class="empty"><p>Record a period and milestones start appearing here.</p></div>';
+    return;
+  }
+
+  /*
+   * How far today is from the next threshold. A distance, not a date: a few
+   * periods cannot support a forecast, and a confident wrong date is worse
+   * than no date.
+   */
+  const nextBlock = next ? `
+    <div class="milestone-next">
+      <div class="milestone-next-head">
+        <span>Next: ${money(next.amount)}</span>
+        <strong>${money(next.remaining)} to go</strong>
+      </div>
+      <div class="bar"><div class="bar-fill" style="width:${(next.progress * 100).toFixed(1)}%"></div></div>
+    </div>` : `
+    <p class="note">Every milestone on the list has been passed.</p>`;
+
+  // Newest first: the most recent crossing is the interesting one
+  const list = reached.length ? `
+    <div class="form-group" style="margin-top:14px">
+      ${reached.slice().reverse().map((m) => {
+        const age = Calc.ageAt(m.period);
+        return `
+          <div class="list-row">
+            <div>
+              <div><strong>${money(m.amount)}</strong></div>
+              <div class="muted small">first reached ${escapeHtml(m.period.label)}${age === null ? '' : ` \u00b7 age ${age}`}</div>
+            </div>
+          </div>`;
+      }).join('')}
+    </div>` : '';
+
+  const ageHint = (reached.length && Calc.ageAt(reached[0].period) === null)
+    ? `<p class="note" style="margin-top:10px">Add your birth year in Settings to see how old you were at each one.</p>`
+    : '';
+
+  el.innerHTML = nextBlock + list + ageHint;
+}
+
+/* ===================== what you kept ===================== */
+
+function renderKept() {
+  const el = document.getElementById('kept');
+  if (!el) return;
+
+  const years = Calc.keptByYear();
+  const lifetime = Calc.keptLifetime();
+
+  if (!years.length) {
+    /*
+     * Say which of the three reasons it is. "Not enough data" is useless when
+     * the real answer might be "wait eight days".
+     */
+    const income = Calc.incomeByYear();
+    let why;
+
+    if (!income.length) {
+      why = `<p>Add a pay record on this tab and this fills in, a row per year.</p>`;
+    } else if (income.every((r) => r.inProgress)) {
+      why = `<p>The only year with pay recorded is ${income[0].year}, and it has not finished yet.
+             A part year cannot be compared against a full year's growth, so this fills in once
+             ${income[0].year} is over.</p>`;
+    } else {
+      why = `<p>This needs balances recorded near both ends of a year, within about six weeks of
+             31 December. Your pay records cover years that have no year-end balances to measure
+             between.</p>`;
+    }
+
+    el.innerHTML = `<div class="empty">
+      <p><strong>Nothing to compare yet.</strong></p>
+      ${why}
+    </div>`;
+    return;
+  }
+
+  const row = (label, income, change, keptPct, sub) => `
+    <div class="year-row">
+      <div class="year-head">
+        <strong>${label}</strong>
+        <strong class="${keptPct === null ? '' : toneOf(keptPct)}">${keptPct === null ? DASH : pct(keptPct, 0)}</strong>
+      </div>
+      <div class="year-parts">
+        <span>Earned ${money(income)}</span>
+        <span>Net worth ${signedMoney(change)}</span>
+        ${sub ? `<span>${escapeHtml(sub)}</span>` : ''}
+      </div>
+    </div>`;
+
+  el.innerHTML = `
+    <div class="form-group">
+      ${lifetime ? row(
+        `${lifetime.firstYear}\u2013${lifetime.lastYear}`,
+        lifetime.income, lifetime.change, lifetime.keptPct, 'all recorded years') : ''}
+      ${years.slice().reverse().map((y) => row(String(y.year), y.income, y.change, y.keptPct)).join('')}
+    </div>
+    <p class="note" style="margin-top:10px">
+      This is the change in net worth divided by everything earned that year \u2014 not a budgeting
+      savings rate. It is after tax and after everything spent, and it moves with your
+      investments, so a bad market year can push it down even if you saved well.
+    </p>`;
+}
+
 /* ===================== balance sheet ===================== */
 
 function renderLedger() {
@@ -769,6 +884,8 @@ function renderAll() {
     renderBackupNudge();
     renderComp();
     renderIncomeYears();
+    renderKept();
+    renderMilestones();
     return;
   }
 
@@ -781,8 +898,10 @@ function renderAll() {
   renderAnnotations();
   renderAllocation();
   renderLiquidity();
+  renderMilestones();
   renderLedger();
   renderComp();
   renderIncomeYears();
+  renderKept();
   renderBonuses();
 }

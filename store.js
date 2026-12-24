@@ -91,6 +91,8 @@ const Store = (() => {
      * Added in schema 6. Records written before it are salaried and still
      * running, which is exactly what these defaults say.
      */
+    s.meta.birthYear = s.meta.birthYear ?? null;   // added in schema 7
+
     s.compensation.forEach((c) => {
       c.payType      = c.payType      ?? 'salary';
       c.hourlyRate   = c.hourlyRate   ?? 0;
@@ -288,6 +290,12 @@ const Store = (() => {
     save();
   }
 
+  // A single value on the meta record, such as the birth year.
+  function setMeta(key, value) {
+    state.meta[key] = value;
+    save();
+  }
+
   function setPeriodNote(periodId, note) {
     if (note && note.trim()) state.periodNotes[periodId] = note.trim();
     else delete state.periodNotes[periodId];
@@ -349,7 +357,7 @@ const Store = (() => {
     load, loadSeed, save, replaceAll, reset, makeId, setPersistence,
     addAccount, updateAccount, deleteAccount, setAccountArchived,
     addPeriod, updatePeriod, deletePeriod, inferGranularity,
-    setBalances, setPeriodNote,
+    setBalances, setPeriodNote, setMeta,
     addCompensation, updateCompensation, deleteCompensation,
     addIncomeEvent, updateIncomeEvent, deleteIncomeEvent,
     markExported, daysSinceExport,

@@ -380,6 +380,90 @@ checkClose('growth per year compounds', g.annualizedPct, Math.pow(1.25, 1 / 2) -
 check('which is less than halving the total', g.annualizedPct < 0.125, true);
 reload();
 
+/* ---------- what you kept ---------- */
+
+/*
+ * Fixture periods are 2022-12-31, 2023-12-31, 2024-12-31 and 2025Q1
+ * (2025-01-01), so 2023 and 2024 both have a year-end at each end.
+ */
+check('a year-end period is found', Calc.periodAtYearEnd(2024).id, '2024');
+check('and for the year before',    Calc.periodAtYearEnd(2023).id, '2023');
+check('a year with nothing near its end has none', Calc.periodAtYearEnd(2019), null);
+
+/*
+ * 2025Q1 is dated 1 January, which is 364 days from the end of 2025 -- far
+ * outside the tolerance. Using it as a year-end would compare a single day
+ * of balances against a full year of income.
+ */
+check('a period far from the year end is refused', Calc.periodAtYearEnd(2025), null);
+
+const kept = Calc.keptByYear();
+const keptIn = (y) => kept.find((k) => k.year === y);
+
+// 2024: net worth 13,000 -> 19,000, so 6,000 kept
+check('the change is measured year-end to year-end', keptIn(2024).change, $(6000));
+check('against that year\'s income', keptIn(2024).income, Calc.incomeByYear().find((r) => r.year === 2024).total);
+checkClose('and the share kept follows',
+  keptIn(2024).keptPct, $(6000) / keptIn(2024).income);
+check('the year in progress is left out', kept.some((k) => k.year === 2025), false);
+
+const lifetime = Calc.keptLifetime();
+check('lifetime income adds up the years',
+  lifetime.income, kept.reduce((s2, k) => s2 + k.income, 0));
+check('as does the change',
+  lifetime.change, kept.reduce((s2, k) => s2 + k.change, 0));
+reload();
+
+// With no pay recorded there is no income to compare against
+Store.replaceAll({ ...JSON.parse(JSON.stringify(FIXTURE)), compensation: [], incomeEvents: [] });
+check('no income means nothing to report', Calc.keptByYear().length, 0);
+check('and no lifetime figure either', Calc.keptLifetime(), null);
+reload();
+
+/* ---------- milestones ---------- */
+
+/*
+ * Fixture net worth: 2022 = 1,000, 2023 = 13,000, 2024 = 19,000,
+ * 2025Q1 = 25,000. So 1,000 / 5,000 / 10,000 / 25,000 are crossed.
+ */
+const miles = Calc.milestonesReached();
+const mile = (dollars) => miles.find((m) => m.amount === $(dollars));
+
+check('the $1k milestone is credited to the first period', mile(1000).period.id, '2022');
+check('$5k to the period that first showed it',            mile(5000).period.id, '2023');
+check('$10k likewise',                                     mile(10000).period.id, '2023');
+check('$25k to the latest',                                mile(25000).period.id, '2025Q1');
+check('a milestone never reached is absent',               mile(50000), undefined);
+check('milestones come back smallest first',
+  miles[0].amount < miles[miles.length - 1].amount, true);
+
+/*
+ * Crossing is credited to the FIRST period at or above the figure, even
+ * though later periods are above it too.
+ */
+check('the crossing period is the earliest qualifying one', mile(1000).period.id, '2022');
+
+const next = Calc.nextMilestone();
+check('the next milestone is the first one above today', next.amount, $(50000));
+check('with the gap to it', next.remaining, $(25000));
+checkClose('and progress toward it', next.progress, 0.5);
+
+/* ---------- age ---------- */
+
+check('no birth year means no age', Calc.ageAt(PERIODS[0]), null);
+
+Store.setMeta('birthYear', 1990);
+check('age at the 2022 period', Calc.ageAt(PERIODS[0]), 32);
+check('age at the 2024 period', Calc.ageAt(PERIODS[2]), 34);
+check('milestones can be labelled with it', Calc.ageAt(mile(1000).period), 32);
+reload();
+
+check('birth year survives a CSV round trip',
+  (Store.setMeta('birthYear', 1990), CSV.toState(CSV.build()).meta.birthYear), 1990);
+check('and no birth year stays absent',
+  (Store.setMeta('birthYear', null), CSV.toState(CSV.build()).meta.birthYear), null);
+reload();
+
 /* ---------- income actually received ---------- */
 
 // As of Dec 2024, the March 2024 bonus is inside the trailing year

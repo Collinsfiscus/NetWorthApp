@@ -66,6 +66,7 @@ const App = (() => {
     on('fab-entry',    () => UI.openBalanceEntry());
     on('btn-bonus',    () => UI.openIncomeEvent());
     on('btn-accounts', () => UI.openAccounts());
+    on('btn-profile',  () => UI.openProfile());
     on('btn-comp',     () => UI.openCompensation());
     on('btn-backup',   () => UI.openBackup());
 

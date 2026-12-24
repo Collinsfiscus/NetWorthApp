@@ -17,7 +17,7 @@
  * They must match.
  */
 
-const APP_VERSION = '7';
+const APP_VERSION = '8';
 const CACHE_NAME = `networth-v${APP_VERSION}`;
 
 const v = (file) => `${file}?v=${APP_VERSION}`;

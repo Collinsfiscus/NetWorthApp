@@ -938,3 +938,27 @@ body.sheet-open .fab { display: none; }
   font-size: 12px;
   color: var(--text-faint);
 }
+
+
+/* ---------- milestones ---------- */
+
+.milestone-next-head {
+  display: flex;
+  justify-content: space-between;
+  gap: 10px;
+  font-size: 14px;
+  margin-bottom: 8px;
+}
+
+/* A plain progress bar: how far today sits between thresholds */
+.bar {
+  height: 8px;
+  border-radius: 999px;
+  background: var(--border);
+  overflow: hidden;
+}
+.bar-fill {
+  height: 100%;
+  border-radius: 999px;
+  background: var(--accent);
+}

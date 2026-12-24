@@ -400,6 +400,145 @@ const Calc = (() => {
     };
   }
 
+  /* ---------- what you kept ---------- */
+
+  /*
+   * How far from a year's end a period may sit and still stand for it.
+   *
+   * Balances are recorded on whatever date suits, not on 31 December. A
+   * snapshot in mid-December is fairly called year-end; one from August is
+   * not, and using it would compare a partial year against a full year's
+   * income and report a savings rate that never happened.
+   */
+  const YEAR_END_TOLERANCE_DAYS = 45;
+
+  function periodAtYearEnd(year) {
+    const dec31 = new Date(year, 11, 31);
+    const candidates = PERIODS
+      .filter((p) => dayStart(parseDate(p.date)) <= dec31)
+      .sort((a, b) => parseDate(a.date) - parseDate(b.date));
+
+    const nearest = candidates[candidates.length - 1];
+    if (!nearest) return null;
+
+    const gap = (dec31 - dayStart(parseDate(nearest.date))) / DAY_MS;
+    return gap <= YEAR_END_TOLERANCE_DAYS ? nearest : null;
+  }
+
+  /*
+   * What a year's income turned into.
+   *
+   * NOT a savings rate in the budgeting sense. It is the change in net worth
+   * over the year divided by everything earned that year, so it includes
+   * investment gains and losses, and it is reduced by tax and by everything
+   * spent. A market crash can make it negative in a year you saved hard.
+   * The UI says so; the number is only honest alongside that.
+   */
+  function keptByYear() {
+    return incomeByYear()
+      .filter((row) => !row.inProgress)   // a part year has no year-end to measure to
+      .map((row) => {
+        const endPeriod = periodAtYearEnd(row.year);
+        const startPeriod = periodAtYearEnd(row.year - 1);
+        if (!endPeriod || !startPeriod) return null;
+
+        const change = netWorth(endPeriod.id) - netWorth(startPeriod.id);
+        return {
+          year: row.year,
+          income: row.total,
+          change,
+          from: startPeriod,
+          to: endPeriod,
+          keptPct: row.total > 0 ? change / row.total : null,
+        };
+      })
+      .filter(Boolean);
+  }
+
+  /*
+   * The same question across everything recorded: of all the money that came
+   * in, how much is still here.
+   */
+  function keptLifetime() {
+    const years = keptByYear();
+    if (!years.length) return null;
+
+    const income = years.reduce((sum, y) => sum + y.income, 0);
+    const change = years.reduce((sum, y) => sum + y.change, 0);
+
+    return {
+      income,
+      change,
+      keptPct: income > 0 ? change / income : null,
+      firstYear: years[0].year,
+      lastYear: years[years.length - 1].year,
+    };
+  }
+
+  /* ---------- milestones ---------- */
+
+  /*
+   * Thresholds worth noticing, in cents. Dense early, where each one is a
+   * real milestone, then every 100k.
+   */
+  const MILESTONE_DOLLARS = [
+    1000, 5000, 10000, 25000, 50000, 75000, 100000,
+    150000, 200000, 250000, 300000, 400000, 500000,
+    600000, 700000, 800000, 900000, 1000000,
+  ];
+
+  /*
+   * Milestones already crossed, with the period that first showed each one.
+   *
+   * Deliberately backward-looking: no projected dates. A handful of periods
+   * cannot support a credible forecast, and a wrong date presented
+   * confidently is worse than no date.
+   */
+  function milestonesReached() {
+    const ordered = [...PERIODS].sort((a, b) => parseDate(a.date) - parseDate(b.date));
+    const reached = [];
+
+    MILESTONE_DOLLARS.forEach((dollars) => {
+      const amount = dollars * 100;
+      // The first period at or above it, scanning forward through history
+      const period = ordered.find((p) => netWorth(p.id) >= amount);
+      if (period) reached.push({ amount, period });
+    });
+
+    return reached;
+  }
+
+  /*
+   * The next threshold up, and the gap to it as things stand today. A
+   * distance, not a date.
+   */
+  function nextMilestone() {
+    const latest = latestPeriod();
+    if (!latest) return null;
+
+    const now = netWorth(latest.id);
+    const dollars = MILESTONE_DOLLARS.find((d) => d * 100 > now);
+    if (dollars === undefined) return null;
+
+    const amount = dollars * 100;
+    return { amount, remaining: amount - now, progress: amount > 0 ? now / amount : 0 };
+  }
+
+  /* ---------- age ---------- */
+
+  /*
+   * Age during a period, from the birth year alone.
+   *
+   * Year minus year, which is exact for the year-end snapshots this app is
+   * built around and at most a year out otherwise. Asking for a full date of
+   * birth would buy precision the feature does not need, for more personal
+   * data than it is worth storing.
+   */
+  function ageAt(period) {
+    if (!META.birthYear) return null;
+    return parseDate(period.date).getFullYear() - META.birthYear;
+  }
+
   /* ---------- income actually received ---------- */
 
   function incomeEventsBetween(startDate, endDate) {
@@ -460,6 +599,8 @@ const Calc = (() => {
     currentCompensation, compensationHistory, annualSalary, isCurrentOn,
     daysInYear, daysActiveInYear, basePayInYear, employerRetirementInYear,
     bonusesInYear, incomeByYear, payGrowth,
+    periodAtYearEnd, keptByYear, keptLifetime,
+    milestonesReached, nextMilestone, ageAt,
     employerAuto, employerMatch, totalEmployerRetirement,
     unclaimedMatch, baseAnnualComp, employeeContribution,
     bonusesInLast12Months, trailing12MonthIncome, netWorthToIncomeRatio,

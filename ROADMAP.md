@@ -62,6 +62,12 @@ Worth revisiting only after several years of genuinely quarterly entries.
 - [x] Income by calendar year, prorated across positions, with bonuses exact
 - [x] Pay growth: total and compounded per year, hourly and salaried alike
 
+## v8 — done
+
+- [x] What you kept: each year's income against the net worth it produced
+- [x] Milestones crossed, with the age at each, and the gap to the next
+- [x] Optional birth year in Settings
+
 ## Free — derive entirely from data already entered
 
 **Liquid vs. illiquid net worth.** A vehicle can easily be 40%+ of total
@@ -69,27 +75,14 @@ assets — a large share of "net worth" that can't be spent. Splitting liquid
 (cash + taxable investments) from total is the single most clarifying view
 available from existing data.
 
-**Milestone tracker.** Next $25k increment, first $100k, with a projected hit
-date from the trailing growth rate. Satisfying and zero-input.
-
-**Projection curve.** At the trailing 12-month growth rate, net worth at 1 / 5 /
-10 years. Show as a range, not a point — and label it clearly as extrapolation,
-not a forecast.
-
 **Unclaimed 401(k) match.** Already in the calc spec. If contribution % drops
 below the match cap, show the dollars being forfeited annually.
-
-**Debt payoff view.** Car loan balance over time, implied payoff date from the
-observed paydown rate. Flags if payoff is slower than expected.
 
 **Allocation drift.** Stacked area chart of category mix over time — shows the
 portfolio shifting from cash-heavy toward retirement/investments.
 
 **Bonus history.** Now possible since IncomeEvents are individual records.
 Bar chart by year, with trailing-12-month total.
-
-**Lifetime earnings vs. net worth kept.** Cumulative income from compensation
-history against current net worth — "earned $X, kept Y%". Blunt and useful.
 
 **Period annotations.** A free-text note per period ("changed jobs", "bought a
 car"). Renders on the net worth chart. Turns a line graph into a story, costs
@@ -104,7 +97,8 @@ whether you're on track to max by December. Limit changes annually, so the
 figure must be editable, not hardcoded.
 
 **FI number.** 25× annual expenses, with progress bar. Needs an expenses
-estimate; a single editable annual number is enough.
+estimate; a single editable annual number is enough. Note this is a target
+line, not a projection — no estimated date attached.
 
 **Inflation-adjusted net worth.** Real vs. nominal. Needs a CPI figure per year,
 entered once annually.
@@ -127,6 +121,9 @@ stays a bolt-on rather than a rewrite.
 
 ## Explicitly rejected
 
+- **Any forecasting.** Projected net worth, "on track for" dates, debt payoff
+  estimates, extrapolated growth. The owner wants history analysed, not the
+  future guessed. See the "No forecasting" section in CLAUDE.md.
 - Transaction logging / expense tracking — different app, enormous input cost
 - Bank API integration (Plaid et al.) — costs money, needs a backend
 - Multi-currency — owner holds USD only

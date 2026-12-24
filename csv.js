@@ -27,7 +27,7 @@ const CSV = (() => {
     'company', 'job_title', 'employment_type', 'base_salary',
     'employee_contrib_pct', 'employer_auto_pct', 'employer_match_cap_pct', 'employer_match_rate',
     'schema_version', 'kind',
-    'pay_type', 'hourly_rate', 'hours_per_week', 'end_date',
+    'pay_type', 'hourly_rate', 'hours_per_week', 'end_date', 'birth_year',
   ];
 
   /* ---------------- writing ---------------- */
@@ -50,7 +50,10 @@ const CSV = (() => {
   function build() {
     const lines = [COLUMNS.join(',')];
 
-    lines.push(row({ record_type: 'META', schema_version: SCHEMA_VERSION }));
+    lines.push(row({
+      record_type: 'META', schema_version: SCHEMA_VERSION,
+      birth_year: META.birthYear || '',
+    }));
 
     CATEGORIES.forEach((c) =>
       lines.push(row({ record_type: 'CATEGORY', id: c.id, label: c.label, kind: c.kind })));
@@ -188,16 +191,20 @@ const CSV = (() => {
       schemaVersion: SCHEMA_VERSION,
       categories: [], accounts: [], periods: [], balances: {},
       compensation: [], incomeEvents: [], periodNotes: {},
-      meta: { lastExport: null },
+      meta: { lastExport: null, birthYear: null },
     };
 
     let sawVersion = null;
 
     rows.slice(1).forEach((r) => {
       switch (get(r, 'record_type')) {
-        case 'META':
+        case 'META': {
           sawVersion = parseInt(get(r, 'schema_version'), 10);
+          // Added in schema 7; absent in older files, which simply have none
+          const born = parseInt(get(r, 'birth_year'), 10);
+          if (Number.isFinite(born)) next.meta.birthYear = born;
           break;
+        }
 
         case 'CATEGORY':
           next.categories.push({

@@ -108,6 +108,9 @@ Quarterly entry should take under 5 minutes. Measure new features against that.
     redundant. It is still stored because the CSV carries it.
   - Chart axis labels come from the label text (`render.js: shortLabel`), not
     from `granularity`, so nothing has to be kept in sync.
+- **birthYear** — optional, on `meta`. Used only to label a milestone with the
+  age the owner was. A year, not a full date of birth: that is all the feature
+  needs, and it is less personal data to hold.
 - **Balance** — one amount for one Account in one Period. The core record.
   Balances are entered manually, never derived from transactions. **There are no
   transactions in this app.**
@@ -140,6 +143,11 @@ Quarterly entry should take under 5 minutes. Measure new features against that.
       regardless of what the employee contributes (currently 3%)
     - `employerMatchRate` + `employerMatchCapPct` — employer matches
       `matchRate` of employee contributions, up to `matchCapPct` of salary
+- **Milestones** — fixed net worth thresholds (`Calc.MILESTONE_DOLLARS`). A
+  milestone is credited to the **earliest** period at or above it. Strictly
+  historical: the app shows thresholds crossed and the distance from today to
+  the next one, and **never projects a date**. With a handful of periods any
+  forecast would be noise, and a confident wrong date is worse than none.
 - **IncomeEvent** — a single, dated, variable payment. Type (`bonus`,
   `spot_award`, `profit_sharing`, `rsu_vest`, `other`), date, gross amount,
   notes. **Bonuses are never stored as an annual salary field** — they are
@@ -170,6 +178,16 @@ All of these must match the source spreadsheet exactly.
 - `Net Worth-to-Income Ratio` = current Net Worth ÷ Trailing 12-Month Income.
   Uses actual income received, not target comp.
 - Category `% of Assets` = category total ÷ Total Assets
+- `Kept(year)` = (Net Worth at that year's end − Net Worth at the previous
+  year's end) ÷ that year's total income. **Not a budgeting savings rate**:
+  it is after tax and after spending, and it moves with the markets, so a bad
+  year can push it negative even if the owner saved hard. The UI must keep
+  saying so.
+  - A period stands in for a year end only if it falls within
+    `YEAR_END_TOLERANCE_DAYS` (45) of 31 December. Otherwise the year is
+    skipped — comparing a partial year of balances against a full year of
+    income would invent a figure.
+  - The current year is excluded: it has no year end to measure to.
 
 Career history (`calc.js`):
 - `Base Pay(year)` = for each record, annual pay × days in force that year ÷
@@ -279,6 +297,17 @@ did not happen.
 
 Symptom of getting this wrong: a tab that renders blank or throws
 `X is not defined`, while the same build works locally.
+
+## No forecasting
+
+The owner asked for this explicitly: the app analyses history and does not
+predict. No projected net worth, no "on track for" dates, no payoff estimates,
+no extrapolated growth curves. Milestones show what has been crossed and how
+far today is from the next line, which are both facts about the present.
+
+Prorating pay across the days a job was held is not a forecast — it describes
+a year that has already happened — but it is still an estimate and is labelled
+as one.
 
 ## Removed deliberately — do not re-add without asking
 

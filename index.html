@@ -13,7 +13,7 @@
 <link rel="manifest" href="manifest.json">
 <link rel="apple-touch-icon" href="apple-touch-icon.png">
 <link rel="icon" href="icon-192.png">
-<link rel="stylesheet" href="styles.css?v=7">
+<link rel="stylesheet" href="styles.css?v=8">
 </head>
 <body>
 
@@ -69,6 +69,12 @@
     </section>
 
     <section class="section">
+      <h2>Milestones</h2>
+      <p class="note">Thresholds you have actually crossed, and where today sits. No predictions.</p>
+      <div id="milestones"></div>
+    </section>
+
+    <section class="section">
       <h2>Balance sheet</h2>
       <p class="note">Swipe sideways to see earlier periods. Blank means no balance was recorded, which is different from a recorded zero.</p>
       <div class="table-scroll">
@@ -88,6 +94,12 @@
     <section class="section">
       <h2>Compensation</h2>
       <div class="comp" id="comp"></div>
+    </section>
+
+    <section class="section">
+      <h2>What you kept</h2>
+      <p class="note">How each year's income shows up in net worth. Not a budget figure — see the note below.</p>
+      <div id="kept"></div>
     </section>
 
     <section class="section">
@@ -122,6 +134,7 @@
       <h2>Manage</h2>
       <div class="actions">
         <button class="btn" id="btn-accounts">Accounts</button>
+        <button class="btn" id="btn-profile">Birth year</button>
         <button class="btn primary" id="btn-backup">Backup &amp; restore</button>
       </div>
     </section>
@@ -180,12 +193,12 @@
   Load order matters: data, then storage, then the math, then CSV, then the
   drawing, then the forms, then the wiring that starts it all.
 -->
-<script src="seed.js?v=7"></script>
-<script src="store.js?v=7"></script>
-<script src="calc.js?v=7"></script>
-<script src="csv.js?v=7"></script>
-<script src="render.js?v=7"></script>
-<script src="ui.js?v=7"></script>
-<script src="app.js?v=7"></script>
+<script src="seed.js?v=8"></script>
+<script src="store.js?v=8"></script>
+<script src="calc.js?v=8"></script>
+<script src="csv.js?v=8"></script>
+<script src="render.js?v=8"></script>
+<script src="ui.js?v=8"></script>
+<script src="app.js?v=8"></script>
 </body>
 </html>

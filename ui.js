@@ -723,6 +723,65 @@ const UI = (() => {
     });
   }
 
+  /* ---------------- birth year ---------------- */
+
+  /*
+   * One optional number, used only to label past milestones with the age you
+   * were. A year rather than a full date of birth: that is all the feature
+   * needs, and it is less to hold on to.
+   */
+  function openProfile() {
+    const current = META.birthYear || '';
+    const thisYear = new Date().getFullYear();
+
+    const body = `
+      <p class="sheet-intro">
+        Optional. With a birth year, each milestone shows how old you were when you
+        first reached it. Nothing else uses it.
+      </p>
+
+      <div class="form-group">
+        ${field('Birth year', `<input class="input" id="p_birth" type="text" inputmode="numeric"
+          value="${escapeHtml(String(current))}" placeholder="1990">`,
+          'Just the year. Leave it blank to remove it.')}
+      </div>
+
+      <p class="form-note muted">
+        Stored on this device like everything else here, and included in your CSV backup.
+      </p>`;
+
+    openSheet({
+      title: 'Birth year',
+      body,
+      footer: footerBar('save-birth', 'Save'),
+      onMount: () => {
+        document.getElementById('save-birth').onclick = () => {
+          const raw = document.getElementById('p_birth').value.trim();
+
+          if (!raw) {
+            Store.setMeta('birthYear', null);
+            closeSheet();
+            App.refresh();
+            toast('Birth year removed.');
+            return;
+          }
+
+          const year = parseInt(raw, 10);
+          // A typo here would quietly produce nonsense ages everywhere
+          if (!Number.isFinite(year) || year < 1900 || year > thisYear) {
+            toast(`Enter a year between 1900 and ${thisYear}.`, 'bad');
+            return;
+          }
+
+          Store.setMeta('birthYear', year);
+          closeSheet();
+          App.refresh();
+          toast('Birth year saved.');
+        };
+      },
+    });
+  }
+
   /* ---------------- backup ---------------- */
 
   function openBackup() {
@@ -816,6 +875,7 @@ const UI = (() => {
   return {
     openSheet, closeSheet, toast,
     openBalanceEntry, openAccounts, openCompensation, openIncomeEvent, openBackup,
+    openProfile,
     parseMoney, parsePercent, moneyInputValue, suggestNextPeriod,
   };
 })();
